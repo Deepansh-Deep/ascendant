@@ -64,7 +64,7 @@ function viewHome(C){
     <button class="stage-cta" data-act="tab" data-v="hunter">Aura ${Math.round(C.aura * 100)}%</button>
     <div class="hero-info">
       <div class="hero-id"><button class="ring-btn" data-act="photo" aria-label="${S.profile.photo ? "Change" : "Add"} profile photo">${avatarRing(S.profile.photo, S.hunterName || S.profile.name, C.level, 58)}</button>
-        <div class="hid"><div class="h-name"><span class="glow" data-rank="${C.rank[1]}">${esc(S.hunterName || S.profile.name)}</span></div><div class="h-user">@${esc(S.profile.name)}</div><div class="h-tags"><span>${C.rank[2]} rank</span><span>${AURA_NAME[C.rank[1]]}</span>${doneToday ? `<span class="charged">Charged</span>` : ""}</div></div></div>
+        <div class="hid"><div class="h-name"><span class="glow" data-rank="${C.rank[1]}">${esc(S.hunterName || S.profile.name)}</span>${S.partyCrown && S.partyCrown === keyOf(mondayOf(todayD())) && typeof PIC !== "undefined" ? PIC.crown : ""}</div><div class="h-user">@${esc(S.profile.name)}</div><div class="h-tags"><span>${C.rank[2]} rank</span><span>${AURA_NAME[C.rank[1]]}</span>${doneToday ? `<span class="charged">Charged</span>` : ""}</div></div></div>
       <div class="lvl-row"><span class="lvl">Level <b class="num">${C.level}</b></span><span class="xp num">${nf(C.into)} / ${nf(C.need)} XP</span></div>
       <div class="xpbar" role="progressbar" aria-valuenow="${xpPct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${xpPct}%"></i></div>
       <div class="evo-next">${nr ? `Next rank: <b>${nr[2]}</b> at level ${nr[0]}, ${nf(xpAt(nr[0]) - C.xp)} XP away` : "Highest rank reached"}</div>

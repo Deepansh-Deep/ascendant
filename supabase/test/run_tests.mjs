@@ -311,5 +311,127 @@ ok(ex4.ok && ex4.data.length >= 15 && ex4.data.some(r => r.guild === "Alpha Gym"
 ok(!(await rpc("owner_export_users", {}, mem[3].t)).ok, "members cannot export users");
 }
 
+
+// ---------- 3.5.0 parties
+{
+console.log("parties");
+const P5 = Date.now().toString(36).slice(-4);
+const istToday = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+const addD = (k, n) => { const d = new Date(k + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const MON = addD(istToday, -((new Date(istToday + "T00:00:00Z").getUTCDay() + 6) % 7));
+const W3 = addD(MON, -21), W2 = addD(MON, -14);
+const plan6 = [["Chest"], ["Back"], ["Legs"], ["Chest"], ["Back"], ["Legs"], []];
+// a member who trains on `days` (day keys) with bench at `kg`
+async function trainer(name, days, kg) {
+  const t = (await signup(name, "partypass1", name)).data.access_token, id = (await rpc("my_account", {}, t)).data.id;
+  const start = addD(MON, -70);
+  const logs = days.map(d => ({ day: d, data: { type: "workout", entries: [{ ex: "Bench Press", sets: [{ kg, reps: 8 }, { kg, reps: 8 }] }, { ex: "Squat", sets: [{ kg: kg + 20, reps: 5 }] }] } }));
+  await rpc("sync_push", { p_logs: logs, p_state: { profile: { name, startDate: start, startWeight: 70 }, planHistory: [{ from: start, plan: plan6 }], weights: [{ date: start, kg: 70 }] } }, t);
+  return { t, id, name };
+}
+const week = (mon, n) => [0, 1, 2, 3, 4, 5].slice(0, n).map(i => addD(mon, i));
+const guildRowsBefore = sql("select count(*) from public.memberships") + "/" + sql("select count(*) from public.guilds");
+const A = await trainer("pa_" + P5, [...week(W3, 6), ...week(W2, 6), ...week(MON, 1)], 80);
+const B = await trainer("pb_" + P5, [...week(W3, 3), ...week(W2, 2)], 50);
+const C = await trainer("pc_" + P5, [], 60), D = await trainer("pd_" + P5, [], 60), E = await trainer("pe_" + P5, [], 60), F = await trainer("pf_" + P5, [], 60);
+const G = await trainer("pg_" + P5, [...week(W2, 6)], 80), H = await trainer("ph_" + P5, [], 60);
+const NAME = "Iron Wolves " + P5.slice(0, 3);
+
+ok(!(await rpc("party_create", { p_name: "ab", p_color: "violet", p_emblem: "flame" }, A.t)).ok, "party names need 3+ characters");
+ok(!(await rpc("party_create", { p_name: NAME, p_color: "pink", p_emblem: "flame" }, A.t)).ok, "colour must come from the preset list");
+const pc = await rpc("party_create", { p_name: NAME, p_color: "violet", p_emblem: "fang" }, A.t); ok(pc.ok && pc.data.name === NAME, "member creates a party", pc.data);
+ok(!(await rpc("party_create", { p_name: NAME.toUpperCase(), p_color: "gold", p_emblem: "crown" }, G.t)).ok, "party names are unique, any letter case");
+ok(!(await rpc("party_create", { p_name: "Second " + P5, p_color: "gold", p_emblem: "crown" }, A.t)).ok, "one party per user");
+let v = (await rpc("my_party", {}, A.t)).data;
+ok(v.party && v.is_leader && v.members.length === 1 && /^[A-Z2-9]{8}$/.test(v.party.invite_code) && /^[A-Z2-9]{6}$/.test(v.party.battle_code), "creator leads, with an invite code and a battle code", v);
+const INV = v.party.invite_code, BC1 = v.party.battle_code;
+ok(!(await rpc("party_join", { p_code: "ZZZZZZZZ" }, B.t)).ok, "wrong invite code rejected");
+ok(!(await rpc("party_join", { p_code: BC1 }, B.t)).ok, "the battle code does not let anyone join");
+for (const u of [B, C, D, E]) await rpc("party_join", { p_code: INV.toLowerCase() }, u.t);
+v = (await rpc("my_party", {}, A.t)).data; ok(v.members.length === 5, "4 friends join by invite code (5 members)", v.members.length);
+ok(!(await rpc("party_join", { p_code: INV }, F.t)).ok, "a 6th member is refused (max 5)");
+ok(!(await rpc("party_kick", { p_user: C.id }, B.t)).ok && !(await rpc("party_regen_invite", {}, B.t)).ok && !(await rpc("party_update", { p_name: "Hijack", p_color: "gold", p_emblem: "crown" }, B.t)).ok, "members cannot kick, rename or change the code");
+ok(!(await rpc("party_leave", {}, A.t)).ok, "the leader must hand over before leaving");
+ok(!(await rpc("my_party", {}, F.t)).data.party, "outsiders see no party");
+ok(!(await rpc("admin_party_work", { p_user: A.id }, A.t)).ok && !(await rpc("admin_party_finalize", { p_party: v.party.id, p_week: W3, p_rows: [] }, A.t)).ok, "phones cannot call the scoring functions");
+
+// live week: server-computed, same Overall as the guild formula
+let pv = await fn("party", {}, A.t);
+const liveA = pv.data.live && pv.data.live.rows.find(r => r.user_id === A.id), liveC = pv.data.live && pv.data.live.rows.find(r => r.user_id === C.id);
+const csA = (await fn("compute-scores", {}, A.t)).data.scores[0];
+ok(pv.ok && pv.data.live.rows.length === 5 && liveA.trained && liveA.score === csA.overall, "this week's score is the server Overall score", { liveA, csA });
+ok(liveC && !liveC.trained && liveC.score === 0, "a member with no workout this week shows as did not train", liveC);
+
+// finished weeks freeze: rank, crown, streak
+sql(`update public.parties set created_at = '${W3}'::date - 1 where id = '${v.party.id}'`); sql(`update public.party_members set joined_at = '${W3}'::date - 1 where party_id = '${v.party.id}'`);
+pv = await fn("party", {}, B.t);
+const wk3 = JSON.parse(sql(`select json_agg(json_build_object('u', user_id, 'r', rank, 'c', crown, 's', score, 't', trained)) from public.party_weeks where party_id = '${v.party.id}' and week = '${W3}'`));
+const rA = wk3.find(r => r.u === A.id), rB = wk3.find(r => r.u === B.id), rC = wk3.find(r => r.u === C.id);
+ok(wk3.length === 5 && rA.r === 1 && rA.c && rB.r === 2 && !rB.c && rC.r === null && !rC.t, "a finished week is ranked, #1 gets the crown, non-trainers have no rank", wk3);
+ok(pv.data.members.find(m => m.user_id === A.id).crowns === 2 && pv.data.members.find(m => m.user_id === A.id).streak === 2, "two weekly wins in a row: 2 crowns, win streak 2", pv.data.members);
+await fn("party", {}, C.t);
+ok(sql(`select crowns || '/' || streak || '/' || best_streak from public.party_member_stats where user_id = '${A.id}'`) === "2/2/2", "freezing is done once, opening again changes nothing");
+ok(sql(`select crowns || '/' || best_streak from public.party_badges where user_id = '${A.id}'`) === "2/2", "lifetime crowns and best streak saved for badges");
+ok(pv.data.last_week && pv.data.last_week.week >= W2, "the last finished week is shown", pv.data.last_week && pv.data.last_week.week);
+
+// ties: score first, then consistency, else shared
+const tp = sql(`insert into public.parties (name, color, emblem, invite_code, battle_code) values ('Tie ${P5}', 'gold', 'crown', 'TIE${P5.toUpperCase()}X', 'T${P5.toUpperCase()}X') returning id`).split("\n")[0];
+const W9 = addD(MON, -63), W8 = addD(MON, -56);
+sql(`select public.admin_party_finalize('${tp}', '${W9}', '[{"user_id":"${F.id}","score":50,"consistency":80,"trained":true},{"user_id":"${H.id}","score":50,"consistency":60,"trained":true}]')`);
+sql(`select public.admin_party_finalize('${tp}', '${W8}', '[{"user_id":"${F.id}","score":40,"consistency":50,"trained":true},{"user_id":"${H.id}","score":40,"consistency":50,"trained":true}]')`);
+ok(sql(`select string_agg(rank || ':' || crown, ',' order by user_id = '${F.id}' desc) from public.party_weeks where party_id = '${tp}' and week = '${W9}'`) === "1:true,2:false", "equal score: higher consistency wins the crown");
+ok(sql(`select string_agg(rank || ':' || crown, ',') from public.party_weeks where party_id = '${tp}' and week = '${W8}'`) === "1:true,1:true", "equal score and consistency: crown shared");
+ok(!(await (async () => { try { sql(`select public.admin_party_finalize('${tp}', '${MON}', '[]')`); return true; } catch (e) { return false; } })()), "the running week can never be frozen");
+sql(`delete from public.parties where id = '${tp}'`);
+
+// battles
+const p2 = await rpc("party_create", { p_name: "Shadow Pack " + P5, p_color: "crimson", p_emblem: "blade" }, G.t);
+ok(!(await rpc("party_challenge", { p_battle_code: BC1 }, G.t)).ok, "a party of 1 cannot battle");
+await rpc("party_join", { p_code: (await rpc("my_party", {}, G.t)).data.party.invite_code }, H.t);
+const BC2 = (await rpc("my_party", {}, G.t)).data.party.battle_code;
+ok(!(await rpc("party_challenge", { p_battle_code: BC1 }, A.t)).ok, "a leader cannot challenge his own party");
+ok(!(await rpc("party_challenge", { p_battle_code: BC2 }, B.t)).ok, "only the leader challenges");
+const ch = await rpc("party_challenge", { p_battle_code: BC2.toLowerCase() }, A.t); ok(ch.ok && ch.data.opponent.startsWith("Shadow Pack"), "leader challenges another party by its battle code", ch.data);
+ok(!(await rpc("party_challenge", { p_battle_code: BC2 }, A.t)).ok, "one battle or challenge at a time");
+let gv = (await rpc("my_party", {}, G.t)).data, inc = gv.battles.find(b => b.status === "pending" && !b.mine_sent);
+ok(inc && inc.opponent.name === NAME && inc.opponent.members === 5, "the challenged leader sees the challenge", gv.battles);
+ok(!(await rpc("party_respond", { p_battle: inc.id, p_accept: true }, H.t)).ok, "only the challenged leader can accept");
+ok(!(await rpc("party_respond", { p_battle: inc.id, p_accept: true }, A.t)).ok, "the challenger cannot accept his own challenge");
+const acc5 = await rpc("party_respond", { p_battle: inc.id, p_accept: true }, G.t);
+ok(acc5.ok && acc5.data.week === addD(MON, 7), "accepted: the battle is next Party Week", acc5.data);
+await rpc("party_kick", { p_user: E.id }, A.t);
+ok(!(await rpc("party_join", { p_code: INV }, E.t)).ok, "nobody joins a party during its battle");
+ok(JSON.parse(sql(`select to_json(challenger_roster) from public.party_battles where id = '${inc.id}'`)).length === 5, "a member removed after accepting still counts in the battle");
+// the battle week is over (moved to week W2 for the test)
+sql(`update public.party_battles set week = '${W2}' where id = '${inc.id}'`);
+pv = await fn("party", {}, H.t);
+const bt = JSON.parse(sql(`select row_to_json(b) from public.party_battles b where id = '${inc.id}'`));
+const sA2 = +sql(`select score from public.party_weeks where week = '${W2}' and user_id = '${A.id}'`), sB2 = +sql(`select score from public.party_weeks where week = '${W2}' and user_id = '${B.id}'`);
+ok(bt.status === "finished" && +bt.challenger_score === Math.round((sA2 + sB2) / 5 * 10) / 10, "party score = average of all 5, members who did not train count 0", { bt, sA2, sB2 });
+ok(bt.result === "opponent" && +bt.opponent_score > +bt.challenger_score, "the higher average wins (2 vs 5 is fair)", bt);
+const r1v = (await rpc("my_party", {}, G.t)).data, r2v = (await rpc("my_party", {}, A.t)).data;
+ok(r1v.party.wins === 1 && r1v.party.win_streak === 1 && r2v.party.losses === 1 && r2v.party.win_streak === 0, "W-L record and party win streak updated", [r1v.party, r2v.party]);
+ok(r1v.battles[0].outcome === "win" && r2v.battles[0].outcome === "loss", "each side sees its result", r1v.battles[0]);
+ok(sql(`select battle_wins from public.party_badges where user_id = '${H.id}'`) === "1", "winners get the battle win for badges, even the one who did not train");
+ok((await rpc("party_join", { p_code: INV }, E.t)).ok, "after the battle, joining works again");
+await fn("party", {}, A.t);
+ok(sql(`select wins + losses + draws from public.parties where id = '${v.party.id}'`) === "1", "a battle is settled once");
+// decline and cancel
+const ch2 = await rpc("party_challenge", { p_battle_code: BC2 }, A.t);
+ok((await rpc("party_respond", { p_battle: ch2.data.id, p_accept: false }, G.t)).ok && (await rpc("party_challenge", { p_battle_code: BC2 }, A.t)).ok, "a declined challenge frees both parties");
+const open = (await rpc("my_party", {}, A.t)).data.battles.find(b => b.status === "pending");
+ok((await rpc("party_cancel", { p_battle: open.id }, A.t)).ok && !(await rpc("my_party", {}, G.t)).data.battles.some(b => b.status === "pending"), "the challenger can cancel an open challenge");
+// leader tools
+ok((await rpc("party_update", { p_name: "Iron Pack " + P5, p_color: "gold", p_emblem: "crown" }, A.t)).ok, "leader renames and restyles");
+const ninv = (await rpc("party_regen_invite", {}, A.t)).data;
+ok(ninv !== INV && !(await rpc("party_join", { p_code: INV }, F.t)).ok, "new invite code: the old one stops working");
+ok((await rpc("party_handover", { p_user: B.id }, A.t)).ok && (await rpc("my_party", {}, B.t)).data.is_leader, "leader hands over");
+ok((await rpc("party_leave", {}, A.t)).ok && (await rpc("my_party", {}, A.t)).data.party === null, "the old leader can now leave");
+ok((await rpc("my_party", {}, A.t)).data.badges.crowns === 2, "badges stay with the user after leaving");
+await rpc("party_leave", {}, H.t); await rpc("party_kick", { p_user: H.id }, G.t);
+ok((await rpc("party_leave", {}, G.t)).ok && sql(`select count(*) from public.parties where battle_code = '${BC2}'`) === "0", "the last member out closes the party");
+ok(sql("select count(*) from public.memberships") + "/" + sql("select count(*) from public.guilds") === guildRowsBefore, "gym guilds untouched by parties");
+}
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);

@@ -182,11 +182,12 @@ function viewGuild(C){
   if (!a) return head() + `<section class="card"><p class="mute sm"><span class="spin sm"></span> Connecting to your account…</p>${Sync.lastError ? `<p class="sm bad-t">${esc(Sync.lastError)}</p><button class="btn ghost sm" data-act="ac-grefresh">Try again</button>` : ""}</section>`;
   const sync = `<button class="btn sm ghost" data-act="ac-grefresh">Refresh</button>`;
   const owner = a.role === "owner", mg = a.master_guild, m = a.membership;
-  const tabs = owner ? [["admin", "Admin"], ["mine", "My guild"], ["global", "Global"]] : [["mine", m || mg ? "My guild" : "Join"], ["global", "Global"]];
+  const tabs = owner ? [["admin", "Admin"], ["mine", "My guild"], ["party", "Party"], ["global", "Global"]] : [["mine", m || mg ? "My guild" : "Join"], ["party", "Party"], ["global", "Global"]];
   const t = UI.gtop && tabs.some(x => x[0] === UI.gtop) ? UI.gtop : tabs[0][0];
   const top = head(sync) + segs(tabs, t, "ac-gtop");
   if (t === "admin") return top + viewAdmin(C);
   if (t === "global") return top + globalCard();
+  if (t === "party") return top + viewParty();
   if (mg && !owner){
     const mt = UI.mtab || "board";
     const card = `<section class="card gid">${logoHTML(mg.logo_url, mg.name)}<div class="grow"><h3>${esc(mg.name)}</h3><div class="tiny mute">${esc(mg.city || "")}${mg.city ? ", " : ""}${plural(mg.members, "member")}. You are the Guild Master.</div></div></section>
@@ -266,7 +267,8 @@ async function guildLoad(force){
     const a = acct(), owner = a.role === "owner", m = a.membership, mg = a.master_guild;
     const t = UI.gtop || (owner ? "admin" : "mine");
     UI.g.glob = UI.g.glob || {};
-    if (owner && t === "admin"){
+    if (t === "party"){ partyLoad(force); }
+    else if (owner && t === "admin"){
       const A = UI.g.admin = UI.g.admin || {}, at = UI.atab || "overview";
       if (at === "overview" && (!A.stats || force)){ A.stats = await Cloud.rpc("owner_stats"); A.log = await Cloud.rpc("owner_log_recent"); changed = true;
         if (A.downloads === undefined) apkDownloads().then(n => { A.downloads = n; if (UI.tab === "guild") render(); }); }
@@ -385,7 +387,7 @@ document.addEventListener("click", async e => {
           <div class="grid2"><button class="btn ghost" data-act="close">Stay signed in</button><button class="btn danger" data-act="ac-signout-force">Sign out anyway</button></div>`); }
       } // falls through
       case "ac-signout-force": { const key = STORE_KEY; await Cloud.signOut(); try { localStorage.removeItem(key); } catch(err){}
-        S = null; STORE_KEY = KEY; UI.g = {board: {}, prev: {}, glob: {}}; UI.products = null; closeModal(); UI.auth = {step: "welcome"}; render(); scrollTo(0, 0); return; }
+        S = null; STORE_KEY = KEY; UI.g = {board: {}, prev: {}, glob: {}}; UI.p = null; UI.products = null; closeModal(); UI.auth = {step: "welcome"}; render(); scrollTo(0, 0); return; }
       case "ac-syncnow": { await busy(() => Sync.run(), "Syncing…"); try { await refreshAccount(); } catch(err){} render(); toast(Sync.status === "ok" ? "Synced" : "Sync failed: " + (Sync.lastError || "")); return; }
       case "ac-chpw": modal(`<h2>Change password</h2><label class="lab" for="pw1">New password</label><input id="pw1" class="input" type="password" autocomplete="new-password">
         <label class="lab" for="pw2">Repeat new password</label><input id="pw2" class="input" type="password" autocomplete="new-password"><p class="err" id="pwerr"></p>
@@ -404,7 +406,7 @@ document.addEventListener("click", async e => {
       case "ac-ghist": { try { const rows = await busy(() => Cloud.rpc("my_competition_history"), "Loading…"); UI.g.hist = {rows};
           const best = rows.filter(r => r.category === "overall").reduce((mn, r) => Math.min(mn, r.rank), 999); if (best < 999){ S.guildBest = Math.min(S.guildBest || 999, best); save(); } }
         catch(err){ UI.g.hist = {err: err.message}; } render(); return; }
-      case "ac-grefresh": UI.g.board = {}; UI.g.glob = {}; UI.g.reqs = null; UI.g.members = null; if (UI.g.admin) UI.g.admin = {q: UI.g.admin.q}; render(); return guildLoad(true);
+      case "ac-grefresh": if (UI.p) UI.p.at = 0; UI.g.board = {}; UI.g.glob = {}; UI.g.reqs = null; UI.g.members = null; if (UI.g.admin) UI.g.admin = {q: UI.g.admin.q}; render(); return guildLoad(true);
       case "ac-gtop": UI.gtop = v; render(); return guildLoad();
       case "ac-global-on": case "ac-global-off": { const on = a === "ac-global-on";
         await busy(() => Cloud.rpc("set_global", {p_on: on}), "Saving…"); await refreshAccount(); UI.g.glob = {}; render(); guildLoad();

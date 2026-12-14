@@ -28,6 +28,6 @@ jobs:
         # The functions check the user's token themselves (getUser), so the platform JWT check is off.
         # That check does not work with Supabase's new signing keys.
         run: |
-          for f in compute-scores upload-logo owner-admin; do
+          for f in compute-scores upload-logo owner-admin party; do
             supabase functions deploy "$f" --project-ref "$PROJECT_REF" --no-verify-jwt --use-api --yes
           done
