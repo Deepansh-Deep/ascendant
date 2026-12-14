@@ -1,7 +1,7 @@
 {
   "name": "Ascendant: Gym Level Up",
   "short_name": "Ascendant",
-  "description": "Log workouts, earn XP and watch a 3D hunter evolve with your training.",
+  "description": "Log workouts, earn XP and watch your hunter evolve with your training.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
