@@ -1,0 +1,37 @@
+name: Keep Supabase awake
+
+# Free Supabase projects pause after about 7 days with no requests.
+# Every 3 days this makes one small request so the project never goes idle.
+# If the project is already paused, it asks Supabase to resume it (free on the Free plan),
+# using the SUPABASE_ACCESS_TOKEN secret the function deploy already uses.
+on:
+  schedule:
+    - cron: '17 3 */3 * *'
+  workflow_dispatch:
+
+env:
+  PROJECT_REF: ohxwgnffhmpvixbgrceb
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping the database API
+        id: ping
+        run: |
+          KEY=$(curl -sS https://raw.githubusercontent.com/${{ github.repository }}/main/www/js/config.js | sed -n 's/.*supabaseAnonKey: *"\([^"]*\)".*/\1/p')
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -m 30 -X POST "https://$PROJECT_REF.supabase.co/rest/v1/rpc/username_available" \
+            -H "apikey: $KEY" -H "Content-Type: application/json" --data '{"p_username":"keepalive_probe"}' || echo 000)
+          echo "HTTP $code"; echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Resume the project if it is paused
+        if: steps.ping.outputs.code != '200'
+        env:
+          TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          status=$(curl -sS -H "Authorization: Bearer $TOKEN" "https://api.supabase.com/v1/projects/$PROJECT_REF" | jq -r .status)
+          echo "Project status: $status"
+          if [ "$status" = "INACTIVE" ] || [ "$status" = "PAUSED" ]; then
+            curl -sS -f -X POST -H "Authorization: Bearer $TOKEN" "https://api.supabase.com/v1/projects/$PROJECT_REF/restore" && echo "Resume requested"
+          else
+            echo "Not paused; the ping failed for another reason"; exit 1
+          fi
