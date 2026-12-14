@@ -1,4 +1,4 @@
-# Ascendant 3.3
+# Ascendant
 
 A gym tracker built as a fitness RPG. You log real sets, earn XP, rank up, and your hunter's aura grows with your training. Your gym's guild ranks members fairly.
 
@@ -189,3 +189,7 @@ The update banner no longer opens a browser. `AppUpdater` (android/app/src/main/
 - **Custom exercises** (`S.custom`, core.js): name, muscle, measure. Personal XP and history only; `scoring.js` strips them before any guild score. New built-ins: Jumping Jacks, High Knees, Battle Ropes, Elliptical, Walking, Box Jumps, Bicycle Crunch, Side Plank. Select all / Deselect all per muscle.
 - **Updates**: the Android app no longer registers a service worker (it served the old version's files after an update). The web app fetches code network-first and reloads once when a new version takes over.
 - Database: `supabase/patch-3.4.sql` upgrades a live 3.3 database (safe to re-run); `schema.sql` has everything for a fresh one.
+
+## 3.4.1: app icon
+- The Infinity A (brand/logo-app-icon.png in the Ascendant folder) replaces the old hexagon everywhere: Android adaptive icon (with a monochrome layer for themed icons), legacy and round icons, splash screens (Android 12+ uses the icon on a near-black background), PWA icons and the website favicon.
+- Regenerate every size from a new logo with `python3 pipeline/make_icons.py path/to/logo.png`. It keeps the mark inside Android's safe zone so no launcher crops it.

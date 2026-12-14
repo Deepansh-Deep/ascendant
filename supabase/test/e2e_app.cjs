@@ -6,7 +6,7 @@ const fs = require('fs');
 const APP = process.env.APP_URL || 'http://localhost:8765/index.html', MOCK = 'http://localhost:54321';
 const OUT = process.env.SHOTS || '/tmp/e2e-shots/'; fs.mkdirSync(OUT, { recursive: true });
 const DB = process.env.PGDATABASE || 'asc_e2e';
-const sql = q => execFileSync('psql', ['-h', '/tmp', '-p', '5499', '-U', 'postgres', '-d', DB, '-At', '-c', q], { encoding: 'utf8' }).trim();
+const sql = q => execFileSync('psql', ['-h', process.env.PGHOST || '/tmp', '-p', process.env.PGPORT || '5499', '-U', 'postgres', '-d', DB, '-At', '-c', q], { encoding: 'utf8' }).trim();
 let pass = 0, fail = 0; const ok = (c, n, x) => { if (c) { pass++; console.log('  ok  ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? ' :: ' + String(x).slice(0, 300) : '')); } };
 const sfx = Date.now().toString(36).slice(-4);
 const OWNER = 'deepansh_' + sfx, GM = 'yodha_' + sfx, P = 'rahul_' + sfx, GYM = 'Yodha Gym ' + sfx;
