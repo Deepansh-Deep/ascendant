@@ -130,7 +130,7 @@ Full server and account testing without Supabase (needs PostgreSQL 16 and Node 2
 cd supabase/test && npm install
 createdb asc_test && psql -d asc_test -f mock_supabase.sql -f ../schema.sql
 PGDATABASE=asc_test node mock-server.mjs &             # mock Supabase on :54321, real Postgres behind it
-PGDATABASE=asc_test node run_tests.mjs                 # 79 server tests
+PGDATABASE=asc_test node run_tests.mjs                 # 197 server tests
 node e2e_app.cjs                                       # browser test: owner, guild master, participant, new phone (Playwright)
 ```
 After editing `www/js/scoring.js`, copy it to `supabase/functions/_shared/scoring.js` (a test fails if they differ).
@@ -202,3 +202,20 @@ The update banner no longer opens a browser. `AppUpdater` (android/app/src/main/
 - **Rewards are bragging only**: crown, streak flames, W-L-D record, party win streak, badges (First Crown, 3-Week Streak, First Battle Win, 5 Battle Wins), and a shareable 1080x1920 battle result card. No XP.
 - **Server**: tables `parties`, `party_members`, `party_weeks`, `party_week_done`, `party_member_stats`, `party_badges`, `party_battles` (row level security on, no direct access). Members act through `party_*` functions. The `party` edge function computes every score with the shared `scoring.js`, freezes finished weeks and settles battles lazily, whichever member opens the tab first.
 - **Database**: run `supabase/patch-3.5.sql` on a live 3.4 database (safe to re-run; also at the end of `schema.sql`). Deploy the `party` function (the deploy workflow now includes it).
+
+## 3.6.0: character upgrade
+All in `www/js/character.js`. Nothing is sold; everything below is earned.
+- **Physique stages** (Hunter > Character): Raw, Forged, Tempered, Ascended. Forged: 24 workouts and 4-week consistency of at least 60%. Tempered: 72 workouts and Strength score at least 50. Ascended: 150 workouts and Strength score at least 75. Strength is the server's Strength score over all your training (`guildScores(..., "all")`). Stages are stored in `S.physique` (synced with the account) and never drop; time off only dims the aura. Each new stage plays an unlock ceremony.
+- **Earned outfits**: Vanguard (rank S), Crowned (win a Party Week), Victor (win a party battle), Ascended (Ascended physique). Each shows "Art coming" and cannot be worn until its art is registered.
+- **Titles** under the name (Home, Hunter, character card): Awakened, Iron Regular, Centurion, Unbroken, The Forged, The Tempered, The Ascended, Elite, Warlord, Sovereign, Crown Bearer, Dynasty, Warband, Conqueror.
+- **Aura colours**: rank colour by default, or an earned one (Ember, Frost, Crown gold, Crimson, Void). Aura power always comes from your own training.
+- **Character card**: 1080x1920 PNG (Instagram story) with the hunter at its stage and outfit, name, title, physique, rank, level, aura, top 3 lifts, crown and party streak if any, logo and download link. Shared through the Android share sheet.
+- Party crowns and battle wins come from the Party tab (cached on the phone as `S.partyStats`).
+
+### Art for stages and outfits
+Art lives in `www/assets/hero/` and is registered in `ART` (and `HERO_VIDEO` for idle videos) at the top of `www/js/hero2d.js`. Missing art falls back to the closest earlier stage of the same outfit, then to the outfit's base art, then to Signature, so the app works with any subset.
+- Still: `<male|female>_<outfit>_s<2|3|4>.webp` for physique stages (Forged, Tempered, Ascended) and `<male|female>_<outfit>.webp` for a new outfit (vanguard, crowned, victor, ascended). Same rules as "Replacing art" above: full body, front-facing, feet visible, transparent or flat background. Keep the same camera angle and framing as the stage 1 art so stages compare.
+- Idle video (optional): `<key>.webm` and `<key>.mp4`, green screen, built like `male_signature` (see "Replacing art"); the matching `.webp` must be the video's first frame.
+- Shipped in 3.6.0: physique stages 2 to 4 for the Signature outfit, hunter and huntress (made with Gemini from the stage 1 art). Urban, Royal and the four new outfits still use their base art at every stage.
+- `python3 pipeline/fit_art.py <generated.png> <reference key> <output key>` cuts a generated image out (rembg, isnet-anime) and fits it to the exact size and foot position of the reference still, so switching stage never moves the hunter.
+- No database change in 3.6.0.

@@ -1,6 +1,6 @@
 "use strict";
 /* ===== CONSTANTS ===== */
-const VERSION = "3.5.0";
+const VERSION = "3.6.0";
 const MUSCLES = ["Chest","Back","Shoulders","Biceps","Triceps","Legs","Abs","Cardio"];
 const OPTIONS = {
   Chest:["Bench Press","Incline Dumbbell Press","Chest Press Machine","Pec Deck Fly","Cable Crossover","Push-ups"],
@@ -391,6 +391,7 @@ function queueCeremonies(_before, C){
   newSkills.forEach(u => q.push({skill:u}));
   if (C.level > S.seen.level){ q.push({level:C.level, prevLevel:S.seen.level, rank:C.rank, prevRank:rankOf(S.seen.level)});
     for (const k in OUTFIT_LEVEL) if (OUTFIT_LEVEL[k] > 1 && S.seen.level < OUTFIT_LEVEL[k] && C.level >= OUTFIT_LEVEL[k]) q.push({outfit:k}); }
+  if (typeof charCeremonies === "function") charCeremonies(C, q);   // 3.6: physique stages, titles, aura colours, outfits
   S.seen = {level:Math.max(S.seen.level, C.level), skills:C.skills.unlocked.map(skId)}; save();
   UI.queue = (UI.queue||[]).concat(q);
   return newSkills;

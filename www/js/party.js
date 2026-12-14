@@ -134,7 +134,9 @@ async function partyLoad(force){
     catch(e){ err = e.offline ? e.message : "Live scores unavailable: " + e.message; data = await Cloud.rpc("my_party"); }
     UI.p = {data, err, at: Date.now()};
     const me = data.members && data.members.find(m => m.is_me);
-    S.partyCrown = me && me.crowned ? data.week : null; Sync.quietSave();
+    S.partyCrown = me && me.crowned ? data.week : null;
+    const bg = data.badges || {}; S.partyStats = {crowns: bg.crowns || 0, best_streak: bg.best_streak || 0, battle_wins: bg.battle_wins || 0, streak: me ? me.streak : 0};
+    Sync.quietSave(); if (typeof charSweep === "function") setTimeout(charSweep, 400);
   } catch(e){ UI.p = {data: keep, err: e.message, at: Date.now()}; }
   finally { partyLoading = false; }
   if (UI.tab === "guild" && !UI.auth) render();

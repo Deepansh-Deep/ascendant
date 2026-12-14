@@ -10,8 +10,9 @@ const HEROES = [["male", "Hunter", "He"], ["female", "Huntress", "She"]];
 const OUTFIT_NAMES = [["signature", "Signature"], ["urban", "Urban"], ["royal", "Royal"]];
 /* outfits unlock with level; the Signature outfit is there from day one */
 const OUTFIT_LEVEL = {signature: 1, urban: 10, royal: 25};
-const outfitOpen = (k, level) => level >= (OUTFIT_LEVEL[k] || 1);
-const heroImg = (hero, outfit) => `assets/hero/${hero === "female" ? "female" : "male"}_${outfit || "signature"}.webp`;
+/* 3.6: more outfits are earned by other rules (character.js, EXTRA_OUTFITS) and need their art first */
+const outfitOpen = (k, level) => OUTFIT_LEVEL[k] ? level >= OUTFIT_LEVEL[k] : typeof extraOutfitOpen === "function" && extraOutfitOpen(k);
+const heroImg = (hero, outfit, stage) => `assets/hero/${typeof Hero2D !== "undefined" ? Hero2D.keyFor(hero, outfit || "signature", stage || 1) : (hero === "female" ? "female" : "male") + "_" + (outfit || "signature")}.webp`;
 
 /* ---------------- aura: earned, never bought ----------------
    Power grows with level, rank, streak and bests beaten. Colour and style follow the rank. */

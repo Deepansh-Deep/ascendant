@@ -1,7 +1,7 @@
 apply plugin: 'com.android.application'
 
-def ascVersionCode = (System.getenv('ASC_VERSION_CODE') ?: '30500').toInteger()
-def ascVersionName = System.getenv('ASC_VERSION_NAME') ?: '3.5.0'
+def ascVersionCode = (System.getenv('ASC_VERSION_CODE') ?: '30600').toInteger()
+def ascVersionName = System.getenv('ASC_VERSION_NAME') ?: '3.6.0'
 
 android {
     namespace = "com.ascendant.gym"

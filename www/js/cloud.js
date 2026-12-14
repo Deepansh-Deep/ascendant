@@ -89,7 +89,7 @@ const role = () => (acct() && acct().role) || "participant";
    last sync, the phone's version wins. Photos never leave the phone. */
 const Sync = {
   timer: null, running: false, again: false, applying: false, status: "idle", lastError: null,
-  stateOf(s){ const o = {}; for (const k in s) if (!["logs", "photos", "sync", "cloudAcct", "cloudWallet", "demo", "guild", "guildSeen", "partyCrown"].includes(k)) o[k] = s[k]; return o; },
+  stateOf(s){ const o = {}; for (const k in s) if (!["logs", "photos", "sync", "cloudAcct", "cloudWallet", "demo", "guild", "guildSeen", "partyCrown", "partyStats"].includes(k)) o[k] = s[k]; return o; },
   hash(o){ const s = JSON.stringify(o === undefined ? null : o); let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36) + "." + s.length; },
   active(){ return CLOUD_ON && !!Cloud.session && !!S && !S.demo && !UI.onb; },
   schedule(ms){ if (!this.active() || this.applying) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.run(), ms ?? 2500); },

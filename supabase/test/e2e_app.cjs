@@ -215,6 +215,33 @@ const tab = (p, t) => click(p, `[data-act=tab][data-v=${t}]`);
   await r.shot('battle-card'); await click(r, '#layer [data-act=close]');
   await click(r, '[data-act=tab][data-v=home]'); ok(await r.$('.h-name .pic.crown'), 'the crown shows next to his name on Home');
   ok(sql(`select count(*) from public.memberships m join public.profiles p on p.id = m.user_id where p.username = '${P}'`) === '1', 'party did not touch his gym membership');
+  // ---- 3.6.0 character upgrade
+  await click(r, '[data-act=tab][data-v=hunter]'); await click(r, '[data-act=htab][data-v=character]');
+  ok(/Raw/.test(await textOf(r, '.physique')) && /Stage 1 of 4/.test(await textOf(r, '.physique')) && /24/.test(await textOf(r, '.physique')), 'new hunter starts Raw, with the next stage requirements shown');
+  await click(r, '[data-act=set-aura][data-v=crown]'); ok(/Win a Party Week/.test(await textOf(r, 'body')) && await r.evaluate(() => !S.auraFx || S.auraFx === 'rank'), 'locked aura colour cannot be picked');
+  await r.evaluate(() => { const st = keyOf(addDays(todayD(), -40)); S.profile.startDate = st; S.planHistory[0].from = st;
+    for (let i = 1; i <= 32; i++){ const k = keyOf(addDays(todayD(), -i)); S.logs[k] = {type: 'workout', saved: true, entries: [{ex: 'Bench Press', sets: [{kg: 60, reps: 8}, {kg: 60, reps: 8}]}]}; }
+    save(); UI.queue = []; charSweep(); });
+  await r.waitForSelector('#cer .cer-t', { timeout: 10000 });
+  ok((await textOf(r, '#cer .cer-t')) === 'Forged' && await r.evaluate(() => S.physique.stage === 2), '24 workouts and 60% consistency unlock Forged, with a ceremony');
+  ok(await r.evaluate(() => heroImg(S.hero, 'signature', 2).endsWith('_signature_s2.webp') && heroImg(S.hero, 'urban', 3).endsWith('_urban.webp')), 'stage art is used where it exists, base art elsewhere');
+  await r.shot('physique-ceremony');
+  await click(r, '#cer [data-act=cer-close]'); await r.waitForTimeout(400);
+  let sawTitle = false;
+  for (let i = 0; i < 6 && await r.$('#cer .cer-t'); i++){ const t = await textOf(r, '#cer .cer-t'); if (t === 'Iron Regular'){ sawTitle = true; await click(r, '#cer [data-act=use-unlock]'); } else await click(r, '#cer [data-act=cer-close]'); await r.waitForTimeout(300); }
+  ok(sawTitle && await r.evaluate(() => S.title === 'regular'), 'new title unlocked with a ceremony and worn');
+  await click(r, '[data-act=tab][data-v=home]'); ok((await textOf(r, '.h-tags')).includes('Iron Regular'), 'title shows under the name on Home');
+  await r.evaluate(() => { for (let i = 1; i <= 32; i++) delete S.logs[keyOf(addDays(todayD(), -i))]; save(); charSweep(); });
+  ok(await r.evaluate(() => physStage() === 2), 'physique stages never drop');
+  await click(r, '[data-act=tab][data-v=hunter]'); await click(r, '[data-act=htab][data-v=character]');
+  ok(/Forged/.test(await textOf(r, '.physique')) && /Tempered/.test(await textOf(r, '.physique')), 'Hunter shows Forged and what Tempered needs');
+  await click(r, '[data-act=htab][data-v=aura]');
+  ok(await r.$$eval('.outfits .of', n => n.length) === 7 && /Art coming/.test(await textOf(r, '.outfits')), 'new earned outfits listed, marked until their art exists');
+  await click(r, '[data-act=htab][data-v=character]'); await click(r, '[data-act=char-card]'); await r.waitForSelector('.poster-img.story', { timeout: 20000 });
+  ok(await r.$eval('.poster-img.story', i => i.naturalWidth === 1080 && i.naturalHeight === 1920), 'character card is a 1080x1920 story image');
+  await r.shot('character-card'); await click(r, '#layer [data-act=dl-card]').catch(() => {}); await r.evaluate(() => closeModal());
+  await r.evaluate(() => Sync.run()); await r.waitForTimeout(800);
+  ok(sql(`select data -> 'physique' ->> 'stage' from public.user_state s join public.profiles p on p.id = s.user_id where p.username = '${P}'`) === '2', 'physique stage is backed up to the account');
   for (const p of [o, g, r]) await p.context().close();
   const r2 = await phone(browser, 'newphone'); await r2.goto(APP, { waitUntil: 'domcontentloaded' });
   await r2.waitForSelector('[data-act=ac-step][data-v=signin]'); await click(r2, '[data-act=ac-step][data-v=signin]');

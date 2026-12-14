@@ -20,9 +20,19 @@ const Hero2D = (() => {
     SSS: {core: "#F3E8FF", main: "#8E4DFF", deep: "#0B0614", style: 1},
     ASC: {core: "#FFFFFF", main: "#BFE8FF", deep: "#3A5BFF", style: 2}
   };
-  const OUTFITS = ["signature", "urban", "royal"];
-  /* outfits that have an idle video (green screen, framed exactly like their still): assets/hero/<key>.webm / .mp4 */
+  const OUTFITS = ["signature", "urban", "royal", "vanguard", "crowned", "victor", "ascended"];
+  /* 3.6: art that exists, as assets/hero/<key>.webp. Keys: <male|female>_<outfit> for an outfit, plus _s2 / _s3 / _s4 for
+     physique stages (Forged, Tempered, Ascended). Add a key here when its file is added. Missing art falls back to the
+     closest earlier stage, then to the outfit's base art, then to Signature. */
+  const ART = {male_signature: 1, male_urban: 1, male_royal: 1, female_signature: 1, female_urban: 1, female_royal: 1,
+    male_signature_s2: 1, male_signature_s3: 1, male_signature_s4: 1, female_signature_s2: 1, female_signature_s3: 1, female_signature_s4: 1};
+  /* art that has an idle video (green screen, framed exactly like its still): assets/hero/<key>.webm / .mp4 */
   const HERO_VIDEO = {male_signature: true};
+  function keyFor(hero, outfit, stage){
+    const g = hero === "female" ? "female" : "male", base = g + "_" + (ART[g + "_" + outfit] ? outfit : "signature");
+    for (let s = Math.min(4, stage || 1); s >= 2; s--) if (ART[base + "_s" + s]) return base + "_s" + s;
+    return base;
+  }
   const hex = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
 
   const VS = `attribute vec2 aP; varying vec2 vF; void main(){ vF = aP * 0.5 + 0.5; gl_Position = vec4(aP, 0.0, 1.0); }`;
@@ -255,10 +265,10 @@ const Hero2D = (() => {
     async mount(target, opts = {}){
       if (!init()) throw new Error("WebGL unavailable");
       el = target; st.still = !!opts.still;
-      if (opts.rank && PALETTES[opts.rank]) st.pal = PALETTES[opts.rank];
+      if (opts.pal) st.pal = opts.pal; else if (opts.rank && PALETTES[opts.rank]) st.pal = PALETTES[opts.rank];
       if (typeof opts.power === "number") st.power = Math.max(0, Math.min(1, opts.power));
       st.chargeT = opts.charged ? 1 : 0; if (opts.instant) st.charge = st.chargeT;
-      const key = (opts.hero === "female" ? "female" : "male") + "_" + (OUTFITS.includes(opts.outfit) ? opts.outfit : "signature");
+      const key = keyFor(opts.hero, opts.outfit, opts.stage);
       if (cv.parentNode !== el) el.appendChild(cv);
       if (!ro){ ro = new ResizeObserver(() => kick()); } ro.disconnect(); ro.observe(el);
       st.entry = await load(key); st.hero = key; charVideo(key);
@@ -269,7 +279,8 @@ const Hero2D = (() => {
     setCharged(on){ st.chargeT = on ? 1 : 0; playVideo(); kick(); },
     burst(){ if (REDUCED) return; st.burst = 1; kick(); },
     /* the character art as a canvas (for share cards) */
-    async art(hero, outfit){ return (await load((hero === "female" ? "female" : "male") + "_" + (OUTFITS.includes(outfit) ? outfit : "signature"))).img; },
+    async art(hero, outfit, stage){ return (await load(keyFor(hero, outfit, stage))).img; },
+    keyFor, hasArt: key => !!ART[key], hasVideo: key => !!HERO_VIDEO[key],
     state: st
   };
 })();
