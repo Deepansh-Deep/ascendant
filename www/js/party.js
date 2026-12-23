@@ -139,7 +139,7 @@ async function partyLoad(force){
     Sync.quietSave(); if (typeof charSweep === "function") setTimeout(charSweep, 400);
   } catch(e){ UI.p = {data: keep, err: e.message, at: Date.now()}; }
   finally { partyLoading = false; }
-  if (UI.tab === "guild" && !UI.auth) render();
+  if (UI.tab === "guild" && !UI.auth) bgRender();
 }
 const partyReload = () => { UI.p = UI.p && UI.p.data ? Object.assign(UI.p, {at: 0}) : null; return partyLoad(true); };
 

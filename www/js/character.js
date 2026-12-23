@@ -32,16 +32,16 @@ function physiqueEarned(C){ let st = physStage(); while (st < 4 && physiqueParts
 /* ---------------- earned cosmetics ---------------- */
 const RANK_AT = l => (RANKS.find(r => r[1] === l) || [99])[0];
 const EXTRA_OUTFITS = [
-  ["vanguard", "Vanguard", C => C.level >= RANK_AT("S"), "Reach rank S (level 37)"],
+  ["warlord", "Warlord", C => C.level >= RANK_AT("S"), "Reach rank S (level 37)"],
   ["crowned", "Crowned", () => partyStats().crowns >= 1, "Win a Party Week"],
   ["victor", "Victor", () => partyStats().battle_wins >= 1, "Win a party battle"],
-  ["ascended", "Ascended", () => physStage() >= 4, "Reach the Ascended physique"]
+  ["apex", "Apex", () => physStage() >= 4, "Reach the Ascended physique"]
 ];
 const TITLES = [
   ["awakened", "Awakened", () => true, "Where everyone starts"],
   ["regular", "Iron Regular", C => C.workouts >= 24, "Log 24 workouts"],
   ["centurion", "Centurion", C => C.workouts >= 100, "Log 100 workouts"],
-  ["unbroken", "Unbroken", C => C.bestStreak >= 30, "Train 30 days in a row"],
+  ["unbroken", "Unbroken", C => C.bestStreak >= 30, "Reach a 30 workout streak"],
   ["forged", "The Forged", () => physStage() >= 2, "Reach the Forged physique"],
   ["tempered", "The Tempered", () => physStage() >= 3, "Reach the Tempered physique"],
   ["ascended", "The Ascended", () => physStage() >= 4, "Reach the Ascended physique"],
@@ -56,7 +56,7 @@ const TITLES = [
 /* aura colours: the rank colour, or one earned elsewhere. Power (size, brightness) is always your own. */
 const AURA_FX = [
   ["rank", "Rank colour", () => true, "Follows your rank", null],
-  ["ember", "Ember", C => C.bestStreak >= 14, "Train 14 days in a row", "A"],
+  ["ember", "Ember", C => C.bestStreak >= 14, "Reach a 14 workout streak", "A"],
   ["frost", "Frost", () => physStage() >= 3, "Reach the Tempered physique", "ASC"],
   ["crown", "Crown gold", () => partyStats().crowns >= 1, "Win a Party Week", "SS"],
   ["crimson", "Crimson", () => partyStats().battle_wins >= 1, "Win a party battle", "S"],
@@ -64,7 +64,7 @@ const AURA_FX = [
 ];
 const titleOf = C => { const t = TITLES.find(x => x[0] === S.title); return t && t[2](C) ? t[1] : null; };
 function auraPal(C){ const f = AURA_FX.find(x => x[0] === S.auraFx); return f && f[4] && f[2](C) ? Hero2D.PALETTES[f[4]] : null; }
-const outfitArt = (k, hero) => Hero2D.hasArt((hero === "female" ? "female" : "male") + "_" + k);
+const outfitArt = (k, hero) => Hero2D.hasOutfit(hero, k);
 
 /* ---------------- unlock sweep: ceremonies for anything new ---------------- */
 function charCeremonies(C, q){
@@ -126,8 +126,10 @@ function panelCharacter(C){
       <p class="tiny mute">Your hunter at its current stage and outfit, with rank, level, aura and top lifts. Sized for Instagram stories.</p></section>`;
 }
 function extraOutfitTiles(C){
-  return EXTRA_OUTFITS.map(([k, n, test, how]) => { const art = outfitArt(k, S.hero), got = test(C) && art;
-    return `<button class="of ${(S.outfit || "signature") === k ? "on" : ""} ${got ? "" : "locked"}" data-act="set-outfit" data-v="${k}"><img src="${heroImg(S.hero, art ? k : "signature")}" alt="" loading="lazy"><span>${n}</span>${got ? "" : `<em>${art ? esc(how) : "Art coming"}</em>`}</button>`; }).join("");
+  const drawn = EXTRA_OUTFITS.filter(o => outfitArt(o[0], S.hero)), soon = EXTRA_OUTFITS.filter(o => !outfitArt(o[0], S.hero));
+  return drawn.map(([k, n, test, how]) => { const got = test(C);
+    return `<button class="of ${(S.outfit || "signature") === k ? "on" : ""} ${got ? "" : "locked"}" data-act="set-outfit" data-v="${k}"><img src="${heroImg(S.hero, k, physStage())}" alt="" loading="lazy"><span>${n}</span>${got ? "" : `<em>${esc(how)}</em>`}</button>`; }).join("")
+    + (soon.length ? `<p class="of-soon tiny mute"><b>In the works:</b> ${soon.map(o => o[1]).join(", ")}</p>` : "");
 }
 /* outfits beyond Signature, Urban and Royal: earned by rule, and only wearable once their art exists */
 function extraOutfitOpen(k, C){ const o = EXTRA_OUTFITS.find(x => x[0] === k); return !!o && outfitArt(k, S.hero) && o[2](C || compute()); }

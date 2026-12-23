@@ -35,19 +35,28 @@ const Cloud = {
     catch(e){ const err = new Error("No internet connection. Your training stays saved on this phone and syncs later."); err.offline = true; throw err; }
     const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch(e){ j = t; }
     if (r.status === 401 && auth && this.session && !opt.retried){
-      if (await this.refresh()) return this.http(method, path, body, Object.assign({}, opt, {retried: true}));
+      const rf = await this.refresh();
+      if (rf === "ok") return this.http(method, path, body, Object.assign({}, opt, {retried: true}));
+      if (rf === "later"){ const e = new Error("The server is busy. Your training is saved on this phone and syncs later."); e.offline = true; throw e; }
       this.expired(); const e = new Error("Your session expired. Sign in again."); e.status = 401; throw e;
     }
     if (!r.ok){ const e = new Error(friendlyError(j, r.status)); e.status = r.status; e.body = j; throw e; }
     return j;
   },
   async ensureFresh(){ const s = this.session; if (s && s.expires_at && s.expires_at * 1000 < Date.now() + 60000) await this.refresh(); },
-  async refresh(){
-    const s = this.session; if (!s || !s.refresh_token) return false;
+  /* "ok", "dead" (the server refused this sign-in: ask for the password) or "later" (no network, server error, rate limit:
+     stay signed in and try again). Calls at the same time share one refresh, because each refresh token works once. */
+  refreshing: null,
+  refresh(){ return this.refreshing || (this.refreshing = this.doRefresh().finally(() => { this.refreshing = null; })); },
+  async doRefresh(){
+    const s = this.session; if (!s || !s.refresh_token) return "dead";
     try {
       const r = await fetch(CLOUD_URL + "/auth/v1/token?grant_type=refresh_token", {method: "POST", headers: {apikey: CFG.supabaseAnonKey, "Content-Type": "application/json"}, body: JSON.stringify({refresh_token: s.refresh_token})});
-      if (!r.ok) return false; this.saveSession(sessFrom(await r.json(), s.username)); return true;
-    } catch(e){ return false; }
+      if (!r.ok) return [400, 401, 403].includes(r.status) ? "dead" : "later";
+      const j = await r.json(); if (!j || !j.access_token) return "later";
+      if (this.session !== s) return this.session ? "ok" : "dead";          // signed out or in again meanwhile
+      this.saveSession(sessFrom(j, s.username)); return "ok";
+    } catch(e){ return "later"; }
   },
   expired(){ this.saveSession(null); S = null; UI.onb = null; UI.auth = {step:"signin", err:"Your session expired. Sign in again."}; render(); },
   rpc(fn, args){ return this.http("POST", "/rest/v1/rpc/" + fn, args || {}); },
@@ -90,7 +99,14 @@ const role = () => (acct() && acct().role) || "participant";
 const Sync = {
   timer: null, running: false, again: false, applying: false, status: "idle", lastError: null,
   stateOf(s){ const o = {}; for (const k in s) if (!["logs", "photos", "sync", "cloudAcct", "cloudWallet", "demo", "guild", "guildSeen", "partyCrown", "partyStats"].includes(k)) o[k] = s[k]; return o; },
-  hash(o){ const s = JSON.stringify(o === undefined ? null : o); let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36) + "." + s.length; },
+  /* same content, same hash: the server hands fields back in another order */
+  sorted(o){ if (Array.isArray(o)) return o.map(x => this.sorted(x)); if (!o || typeof o !== "object") return o; const r = {}; for (const k of Object.keys(o).sort()) r[k] = this.sorted(o[k]); return r; },
+  hash(o){ return this.oldHash(o === undefined ? null : this.sorted(o)); },
+  rehash(sy){ if (sy.hv === 2) return;                                       // hashes saved by versions before 3.7
+    for (const k in sy.hashes) if (k in S.logs && this.oldHash(S.logs[k]) === sy.hashes[k]) sy.hashes[k] = this.hash(S.logs[k]);
+    if (sy.stateHash && this.oldHash(this.stateOf(S)) === sy.stateHash) sy.stateHash = this.hash(this.stateOf(S));
+    sy.hv = 2; },
+  oldHash(o){ const s = JSON.stringify(o === undefined ? null : o); let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36) + "." + s.length; },
   active(){ return CLOUD_ON && !!Cloud.session && !!S && !S.demo && !UI.onb; },
   schedule(ms){ if (!this.active() || this.applying) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.run(), ms ?? 2500); },
   quietSave(){ this.applying = true; try { save(); } finally { this.applying = false; } },
@@ -99,7 +115,7 @@ const Sync = {
     if (this.running){ this.again = true; return false; }
     this.running = true; this.status = "syncing"; let pushedDays = 0, applied = false;
     try {
-      const sy = S.sync = S.sync || {hashes:{}, stateHash:null, lastPull:null};
+      const sy = S.sync = S.sync || {hashes:{}, stateHash:null, lastPull:null}; sy.hashes = sy.hashes || {}; this.rehash(sy);
       const changed = [];
       for (const k in S.logs){ const h = this.hash(S.logs[k]); if (sy.hashes[k] !== h) changed.push({day:k, data:S.logs[k], h}); }
       for (const k in sy.hashes) if (!(k in S.logs)) changed.push({day:k, data:null, h:null});
@@ -128,7 +144,7 @@ const Sync = {
       this.quietSave(); this.status = "ok"; this.lastError = null;
       try { await pushCard(); } catch(e){ console.warn("profile card not synced:", e.message); }   // photo and level are extras: never block training sync
       if (pushedDays || applied || !UI.scoredToday){ UI.scoredToday = true; Cloud.fn("compute-scores").catch(() => {}); }
-      if (applied && !UI.onb && !UI.editKey) render();
+      if (applied && !UI.onb) bgRender();
       return true;
     } catch(e){
       this.status = e.offline ? "offline" : "error"; this.lastError = e.message; return false;

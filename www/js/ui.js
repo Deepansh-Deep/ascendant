@@ -12,6 +12,8 @@ const OUTFIT_NAMES = [["signature", "Signature"], ["urban", "Urban"], ["royal", 
 const OUTFIT_LEVEL = {signature: 1, urban: 10, royal: 25};
 /* 3.6: more outfits are earned by other rules (character.js, EXTRA_OUTFITS) and need their art first */
 const outfitOpen = (k, level) => OUTFIT_LEVEL[k] ? level >= OUTFIT_LEVEL[k] : typeof extraOutfitOpen === "function" && extraOutfitOpen(k);
+/* the hunter's Signature art is framed for its idle video, with empty space around it; tiles enlarge it to match the others */
+const heroFit = (hero, outfit) => hero !== "female" && (outfit || "signature") === "signature" ? "framed" : "";
 const heroImg = (hero, outfit, stage) => `assets/hero/${typeof Hero2D !== "undefined" ? Hero2D.keyFor(hero, outfit || "signature", stage || 1) : (hero === "female" ? "female" : "male") + "_" + (outfit || "signature")}.webp`;
 
 /* ---------------- aura: earned, never bought ----------------
@@ -29,7 +31,7 @@ function dailyChallenges(C, k){
     return [{id:"checkin", t:"Recovery check-in", d:"Tell the System how your body feels.", done: !!S.checkins[k], xp: XP.daily}];
   if (!ms.length) return [{id:"volume", t:"Log 12 working sets", d:`${Math.min(12, x.sets||0)} / 12 sets`, done: (x.sets||0) >= 12, xp: XP.daily, prog: Math.min(1,(x.sets||0)/12)},
                           {id:"beat", t:"Beat a previous best", d:"Heavier, or more reps at the same weight.", done: (x.beats||[]).length > 0, xp: XP.daily}];
-  const muscleSets = {}; if (log && log.type === "workout") for (const e of log.entries){ const m = MUSCLE_OF[e.ex]; muscleSets[m] = (muscleSets[m]||0) + validSets(e.sets).length; }
+  const muscleSets = {}; if (log && log.type === "workout") for (const e of log.entries){ const m = MUSCLE_OF[e.ex]; muscleSets[m] = (muscleSets[m]||0) + validSets(e.sets, e.ex).length; }
   return [{id:"plan", t:`Complete ${focusText(ms)}`, d:"3+ sets for every planned muscle.", done: ms.every(m => (muscleSets[m]||0) >= 3), xp: XP.daily},
           {id:"volume", t:"Log 12 working sets", d:`${Math.min(12, x.sets||0)} / 12 sets`, done: (x.sets||0) >= 12, xp: XP.daily, prog: Math.min(1,(x.sets||0)/12)},
           {id:"beat", t:"Beat a previous best", d:"Heavier, or more reps at the same weight.", done: (x.beats||[]).length > 0, xp: XP.daily}];

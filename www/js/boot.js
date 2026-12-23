@@ -9,7 +9,7 @@ async function checkForUpdate(){
   try {
     const r = await fetch(CFG.updateUrl + "?t=" + Date.now(), {cache: "no-store"}); if (!r.ok) return;
     const v = await r.json();
-    if (v && v.version && semverGt(v.version, VERSION)){ UI.update = v; render(); }
+    if (v && v.version && semverGt(v.version, VERSION)){ UI.update = v; bgRender(); }
   } catch(e){}
 }
 function updateBar(){
@@ -115,7 +115,7 @@ document.addEventListener("visibilitychange", () => {   // back from the permiss
     if (Cloud.session && Cloud.session.user_id){
       STORE_KEY = KEY + ":" + Cloud.session.user_id; S = load();
       if (S){ if (!S.seen) initSeen();
-        render(); refreshAccount().then(() => render()).catch(() => {}); Sync.run(); }
+        render(); refreshAccount().then(() => bgRender()).catch(() => {}); Sync.run(); }
       else await afterLogin();
     } else {
       UI.auth = {step: "welcome"}; render();

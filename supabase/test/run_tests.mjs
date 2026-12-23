@@ -18,6 +18,7 @@ const login = (u, pw) => call("POST", "/auth/v1/token?grant_type=password", { em
 const rpc = (fn, args, tok) => call("POST", "/rest/v1/rpc/" + fn, args || {}, tok);
 const fn = (name, args, tok) => call("POST", "/functions/v1/" + name, args || {}, tok);
 
+const addD = (k, n) => { const d = new Date(k + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 // ---------- 1. scoring categories must match the app engine
 {
   const core = fs.readFileSync(new URL("../../www/js/core.js", import.meta.url), "utf8");
@@ -236,6 +237,25 @@ console.log("3.4 global ranking");
   cheat.logs[day].entries.push({ ex: "Mega Lift", sets: [{ kg: 500, reps: 10 }] });
   const withC = Sc.guildScores(cheat, "week", day);
   ok(withC.strength === plain.strength && withC.overall === plain.overall, "a custom 500 kg exercise does not change any score", [plain.strength, withC.strength]);
+  // 3.7.0: fair for home training, hard to game. Fixed dates: Wed 30 Sep 2026 is "today", weeks start on Monday.
+  const T0 = "2026-09-30", MO = "2026-09-01", daysOf = (from, n) => Array.from({ length: n }, (_, i) => addD(from, i));
+  const person = (plan, days, entry, start = "2026-07-27") => ({ profile: { startDate: start, startWeight: 70 }, planHistory: [{ from: start, plan }], weights: [], logs: Object.fromEntries(days.map((d, i) => [d, { type: "workout", entries: entry(d, i) }])) });
+  const every = Array(7).fill(["Chest"]), only = n => Array.from({ length: 7 }, (_, i) => i < n ? ["Chest"] : []);
+  const all = daysOf("2026-07-27", 66), dow = d => (new Date(d + "T12:00:00Z").getUTCDay() + 6) % 7;
+  const home = Sc.guildScores(person(every, all, (d, i) => [{ ex: "Push-ups", sets: [{ reps: 10 + Math.floor(i / 5) }] }, { ex: "Pull-ups", sets: [{ reps: 4 + Math.floor(i / 10) }] }, { ex: "Bodyweight Squats", sets: [{ reps: 20 + Math.floor(i / 3) }] }]), "month", T0);
+  ok(home.progress >= 50 && home.strength >= 40 && home.overall >= 70, "a home trainer who improves gets progress and strength points", home);
+  const flat = Sc.guildScores(person(every, all, () => [{ ex: "Push-ups", sets: [{ reps: 15 }] }]), "month", T0);
+  ok(flat.progress === 0, "doing the same reps every day is not progress", flat);
+  const sets = () => [{ ex: "Bench Press", sets: [{ kg: 60, reps: 8 }] }];
+  const one = Sc.guildScores(person(only(1), all.filter(d => dow(d) === 0), sets), "month", T0);
+  const six = Sc.guildScores(person(only(6), all.filter(d => dow(d) < 6 && d !== "2026-09-16"), sets), "month", T0);
+  ok(one.consistency <= 45 && six.consistency >= 90 && six.overall > one.overall, "planning 1 day a week no longer beats planning 6 and missing one", { one, six });
+  const three = Sc.guildScores(person(only(3), all.filter(d => dow(d) < 3), sets), "month", T0);
+  ok(three.consistency === 100, "an honest 3-day plan can still reach 100", three);
+  const press = Sc.guildScores(person(every, all, () => [{ ex: "Leg Press", sets: [{ kg: 200, reps: 12 }] }]), "month", T0);
+  ok(press.strength < 60, "one heavy leg press does not give full strength", press);
+  const wild = Sc.guildScores(person(every, all, () => [{ ex: "Bench Press", sets: [{ kg: 99999, reps: 500 }, { kg: -50, reps: 10 }] }]), "month", T0);
+  ok(wild.strength === 0 && wild.consistency === 0, "impossible sets count for nothing", wild);
   const onlyC = JSON.parse(JSON.stringify(cheat)); onlyC.logs[day].entries = onlyC.logs[day].entries.filter(e => e.ex === "Mega Lift");
   ok(Sc.guildScores(onlyC, "week", day).consistency === 0, "a day with only custom exercises does not count as trained for the guild");
 }
@@ -317,7 +337,6 @@ ok(!(await rpc("owner_export_users", {}, mem[3].t)).ok, "members cannot export u
 console.log("parties");
 const P5 = Date.now().toString(36).slice(-4);
 const istToday = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
-const addD = (k, n) => { const d = new Date(k + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const MON = addD(istToday, -((new Date(istToday + "T00:00:00Z").getUTCDay() + 6) % 7));
 const W3 = addD(MON, -21), W2 = addD(MON, -14);
 const plan6 = [["Chest"], ["Back"], ["Legs"], ["Chest"], ["Back"], ["Legs"], []];
@@ -368,9 +387,10 @@ pv = await fn("party", {}, B.t);
 const wk3 = JSON.parse(sql(`select json_agg(json_build_object('u', user_id, 'r', rank, 'c', crown, 's', score, 't', trained)) from public.party_weeks where party_id = '${v.party.id}' and week = '${W3}'`));
 const rA = wk3.find(r => r.u === A.id), rB = wk3.find(r => r.u === B.id), rC = wk3.find(r => r.u === C.id);
 ok(wk3.length === 5 && rA.r === 1 && rA.c && rB.r === 2 && !rB.c && rC.r === null && !rC.t, "a finished week is ranked, #1 gets the crown, non-trainers have no rank", wk3);
-ok(pv.data.members.find(m => m.user_id === A.id).crowns === 2 && pv.data.members.find(m => m.user_id === A.id).streak === 2, "two weekly wins in a row: 2 crowns, win streak 2", pv.data.members);
+const nowStreak = +sql(`select count(*) from public.party_weeks where party_id = '${v.party.id}' and week = '${addD(MON, -7)}'`) ? 0 : 2;   // last week freezes a day or two into this one
+ok(pv.data.members.find(m => m.user_id === A.id).crowns === 2 && pv.data.members.find(m => m.user_id === A.id).streak === nowStreak, "two weekly wins in a row: 2 crowns, win streak 2 (0 once last week, without training, is frozen too)", pv.data.members);
 await fn("party", {}, C.t);
-ok(sql(`select crowns || '/' || streak || '/' || best_streak from public.party_member_stats where user_id = '${A.id}'`) === "2/2/2", "freezing is done once, opening again changes nothing");
+ok(sql(`select crowns || '/' || streak || '/' || best_streak from public.party_member_stats where user_id = '${A.id}'`) === `2/${nowStreak}/2`, "freezing is done once, opening again changes nothing");
 ok(sql(`select crowns || '/' || best_streak from public.party_badges where user_id = '${A.id}'`) === "2/2", "lifetime crowns and best streak saved for badges");
 ok(pv.data.last_week && pv.data.last_week.week >= W2, "the last finished week is shown", pv.data.last_week && pv.data.last_week.week);
 

@@ -137,7 +137,7 @@ const tab = (p, t) => click(p, `[data-act=tab][data-v=${t}]`);
   ok((await textOf(r, '#layer')).includes(GYM), 'tapping the gym opens its page'); await click(r, '#layer [data-act=close]');
   await click(r, '[data-act=ac-gtop][data-v=mine]'); await r.waitForTimeout(500);
   // custom exercise
-  await tab(r, 'home'); await r.waitForTimeout(400); await tab(r, 'settings'); await r.waitForSelector('[data-act=custom-new]', { timeout: 10000 });
+  await tab(r, 'home'); await r.waitForTimeout(400); await tab(r, 'settings'); await click(r, '[data-act=ex-open][data-m=Chest]'); await r.waitForSelector('[data-act=custom-new]', { timeout: 10000 });
   await click(r, '[data-act=custom-new]'); await r.fill('#cx-name', 'Bench Press'); await click(r, '[data-act=cx-save]');
   ok(/already in the list/.test(await textOf(r, '#cx-err')), 'custom exercise cannot copy a built-in name');
   await r.fill('#cx-name', 'Sled Push'); await click(r, '[data-act=cx-t][data-v=time]'); await click(r, '[data-act=cx-save]'); await r.waitForTimeout(400);
@@ -236,12 +236,61 @@ const tab = (p, t) => click(p, `[data-act=tab][data-v=${t}]`);
   await click(r, '[data-act=tab][data-v=hunter]'); await click(r, '[data-act=htab][data-v=character]');
   ok(/Forged/.test(await textOf(r, '.physique')) && /Tempered/.test(await textOf(r, '.physique')), 'Hunter shows Forged and what Tempered needs');
   await click(r, '[data-act=htab][data-v=aura]');
-  ok(await r.$$eval('.outfits .of', n => n.length) === 7 && /Art coming/.test(await textOf(r, '.outfits')), 'new earned outfits listed, marked until their art exists');
+  ok(await r.$$eval('.outfits .of', n => n.length) === 3 && /In the works/.test(await textOf(r, '.of-soon')) && /Warlord/.test(await textOf(r, '.of-soon')) && /Apex/.test(await textOf(r, '.of-soon')), 'only outfits with art are tiles; the others are named in one line');
   await click(r, '[data-act=htab][data-v=character]'); await click(r, '[data-act=char-card]'); await r.waitForSelector('.poster-img.story', { timeout: 20000 });
   ok(await r.$eval('.poster-img.story', i => i.naturalWidth === 1080 && i.naturalHeight === 1920), 'character card is a 1080x1920 story image');
   await r.shot('character-card'); await click(r, '#layer [data-act=dl-card]').catch(() => {}); await r.evaluate(() => closeModal());
   await r.evaluate(() => Sync.run()); await r.waitForTimeout(800);
   ok(sql(`select data -> 'physique' ->> 'stage' from public.user_state s join public.profiles p on p.id = s.user_id where p.username = '${P}'`) === '2', 'physique stage is backed up to the account');
+
+  console.log('3.7.0 fixes');
+  await r.evaluate(() => { UI.queue = []; FX.clear(); $('#cer').innerHTML = ''; closeModal(); delete S.logs[TODAY()]; goDay(TODAY()); S.logs[TODAY()] = { type: 'workout', entries: [{ ex: 'Bench Press', sets: [{}, {}] }] }; save(); render(); });
+  // 1. the keyboard stays open while a sync brings news
+  await r.click('input[data-in=kg]'); await r.keyboard.type('6');
+  await r.evaluate(() => { window.__el = document.activeElement; bgRender(); });
+  await r.keyboard.type('0');
+  ok(await r.evaluate(() => document.activeElement === window.__el && window.__el.value === '60' && UI.redraw === true), 'a background redraw waits while a set is typed');
+  const before = await r.evaluate(async () => { const n = Sync.sorted({ b: 1, a: [{ d: 1, c: 2 }] }); return [Sync.hash({ b: 1, a: [{ d: 1, c: 2 }] }) === Sync.hash({ a: [{ c: 2, d: 1 }], b: 1 }), JSON.stringify(n)]; });
+  ok(before[0], 'the same data in another field order counts as unchanged', before[1]);
+  await r.evaluate(() => Sync.run()); await r.waitForTimeout(500);
+  ok(await r.evaluate(() => document.activeElement === window.__el), 'a real sync does not close the keyboard');
+  // 5. limits
+  await r.fill('input[data-in=kg]', '99999'); ok(await r.evaluate(() => curLog().entries[0].sets[0].kg === 500 && document.querySelector('input[data-in=kg]').value === '500'), '99999 kg becomes the 500 kg limit');
+  await r.fill('input[data-in=kg]', '-50'); ok(await r.evaluate(() => curLog().entries[0].sets[0].kg === 50), 'a minus sign is not accepted');
+  await r.fill('input[data-in=kg]', '62,5'); ok(await r.evaluate(() => curLog().entries[0].sets[0].kg === 62.5), 'a decimal comma still works');
+  await r.evaluate(() => document.activeElement.blur()); await r.waitForTimeout(900);
+  ok(await r.evaluate(() => UI.redraw === false), 'the waiting redraw happens after typing');
+  // 2. a server hiccup does not sign out, a refused sign-in does
+  const stale = () => r.evaluate(() => { Cloud.session.access_token = 'broken'; });
+  await r.route('**/rest/v1/rpc/**', x => /broken/.test(x.request().headers().authorization || '') ? x.fulfill({ status: 401, headers: { 'Access-Control-Allow-Origin': '*' }, body: '{"message":"JWT expired"}' }) : x.fallback());
+  await r.route('**/auth/v1/token?grant_type=refresh_token', x => x.fulfill({ status: 503, headers: { 'Access-Control-Allow-Origin': '*' }, body: '{}' }));
+  await stale(); const e503 = await r.evaluate(() => Cloud.rpc('my_account').then(() => 'fine', e => e.message));
+  ok(/busy/.test(e503) && await r.evaluate(() => !!Cloud.session && !!S), 'a 503 during token refresh keeps the user signed in', e503);
+  await r.unroute('**/auth/v1/token?grant_type=refresh_token'); let refreshes = 0; r.on('request', q => { if (/grant_type=refresh_token/.test(q.url())) refreshes++; });
+  await stale(); ok(await r.evaluate(() => Promise.all([Cloud.rpc('my_account'), Cloud.rpc('my_account'), Cloud.rpc('my_account')]).then(a => a.length === 3)) && refreshes === 1, 'parallel calls share one refresh', refreshes);
+  // 3. best ever, with the old rule kept for old days
+  const bests = await r.evaluate(() => { const keep = S.logs, sd = S.profile.startDate, day = i => keyOf(addDays(fromKey(BEST_EVER_FROM), i)), RealDate = Date, now = fromKey(day(30)).getTime();
+    window.Date = class extends RealDate { constructor(...a){ a.length ? super(...a) : super(now); } static now(){ return now; } };
+    const run = (a, b) => { S.logs = {}; S.profile.startDate = day(0); for (let i = 0; i < 20; i++) S.logs[day(i)] = { type: 'workout', saved: true, entries: [{ ex: 'Squat', sets: [{ kg: i % 2 ? b : a, reps: 5 }] }] }; return compute().beatsAll; };
+    const out = [run(60, 40), run(40, 60)]; window.Date = RealDate; S.logs = keep; S.profile.startDate = sd; return out; });
+  ok(bests[0] === 0 && bests[1] === 1, 'alternating heavy and light days earns no fake bests', bests);
+  // 6. a forgotten workout
+  const late = await r.evaluate(() => { const y = keyOf(addDays(todayD(), -1)), old = keyOf(addDays(todayD(), -3)); delete S.logs[y]; delete S.logs[old]; save(); goDay(y); render(); return [!!document.querySelector('[data-act=late-log]'), (goDay(old), render(), !!document.querySelector('[data-act=late-log]')), y]; });
+  ok(late[0] && !late[1], 'a workout can be added for 2 days, not later', late);
+  await r.evaluate(y => { goDay(y); render(); }, late[2]); await click(r, '[data-act=late-log]'); await click(r, '[data-act=discard-edit]');
+  ok(await r.evaluate(y => !(y in S.logs), late[2]), 'discarding a late workout leaves nothing behind');
+  await click(r, '[data-act=late-log]'); await r.evaluate(() => { if (!curLog().entries.length) curLog().entries.push({ ex: 'Bench Press', sets: [{}] }); render(); });
+  await r.fill('input[data-in=kg]', '50'); await r.fill('input[data-in=reps]', '8'); await r.evaluate(() => document.activeElement.blur()); await click(r, '[data-act=save-edit]'); await r.waitForTimeout(300);
+  ok(await r.evaluate(y => daySets(S.logs[y]) === 1 && compute().days[y].did, late[2]), 'the late workout counts');
+  await r.evaluate(() => { UI.queue = []; FX.clear(); $('#cer').innerHTML = ''; closeModal(); });
+  // 7. outfits survive a restart, old names are renamed
+  ok(await r.evaluate(() => { const m = o => migrate(Object.assign(JSON.parse(JSON.stringify(S)), { outfit: o })).outfit; return m('crowned') === 'crowned' && m('vanguard') === 'warlord' && m('ascended') === 'apex' && m('nonsense') === 'signature'; }), 'earned outfits survive a restart and old names are renamed');
+  ok(await r.evaluate(() => Hero2D.keyFor('male', 'royal', 4) === 'male_royal' && Hero2D.keyFor('male', 'signature', 3) === 'male_signature_s3' && Hero2D.keyFor('male', 'crowned', 2) === 'male_signature_s2'), 'missing stage art shows the nearest stage');
+  // 8. Android Back
+  const back = await r.evaluate(() => { const o = []; UI.tab = 'progress'; render(); modal('<h2>x</h2>'); o.push(ascBack(), !$('#layer').innerHTML, UI.tab); o.push(ascBack(), UI.tab, ascBack()); return o; });
+  ok(JSON.stringify(back) === '[true,true,"progress",true,"home",false]', 'Back closes a sheet, then goes Home, then leaves', JSON.stringify(back));
+  for (const t of ['plan', 'app', 'account', 'rules']) { await r.evaluate(t => { UI.tab = 'settings'; UI.stab = t; render(); }, t); await r.waitForTimeout(150); await r.shot('settings-' + t); }
+  ok(await r.evaluate(() => { UI.stab = 'app'; render(); return document.querySelectorAll('.ftile').length <= 5; }), 'font list starts short');
   for (const p of [o, g, r]) await p.context().close();
   const r2 = await phone(browser, 'newphone'); await r2.goto(APP, { waitUntil: 'domcontentloaded' });
   await r2.waitForSelector('[data-act=ac-step][data-v=signin]'); await click(r2, '[data-act=ac-step][data-v=signin]');
@@ -251,7 +300,7 @@ const tab = (p, t) => click(p, `[data-act=tab][data-v=${t}]`);
   await r2.waitForSelector('.hero', { timeout: 30000 }); await r2.waitForTimeout(800); await r2.shot('restored');
   const wk = await r2.evaluate(() => S && Object.keys(S.logs).length);
   ok(wk >= 1, 'new phone restores the training from the server', wk);
-  await tab(r2, 'settings'); await r2.waitForSelector('[data-act=ac-signout]'); await r2.shot('settings');
+  await tab(r2, 'settings'); await click(r2, '[data-act=stab][data-v=account]'); await r2.waitForSelector('[data-act=ac-signout]'); await r2.shot('settings');
   await click(r2, '[data-act=ac-signout]'); await click(r2, '[data-act=ac-signout-yes]');
   await r2.waitForSelector('[data-act=ac-step][data-v=role]', { timeout: 20000 });
   ok(await r2.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('ascendant_v1:')).length === 0), 'sign out removes the training from the phone');

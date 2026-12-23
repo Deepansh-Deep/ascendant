@@ -111,9 +111,10 @@ The server still contains the old member-payment pieces (`products`, `wallets`, 
 
 ## Guild scoring (transparent)
 
-- **Consistency**: planned days trained ÷ planned days so far in the period (at most 6 per week count).
-- **Strength**: average estimated 1RM of your 3 strongest weighted lifts ÷ bodyweight (1.5× = 100), or skill-tree mastery if higher.
-- **Progress**: average estimated-1RM gain against your own previous 4 weeks, capped at 4% a week or 15% a month, plus 10 per skill unlocked in the period.
+- **Consistency**: planned days trained ÷ planned days so far (at least 3 and at most 6 per week count; extra days can fill the minimum of 3).
+- **Strength**: average load of your 3 strongest moves ÷ bodyweight (1.5× = 100). Weighted lifts use estimated 1RM; push-ups, pull-ups, dips, squats and similar count a share of bodyweight. Leg press, calf raise and shrugs count for less. Always divided by 3, each move capped at 2.25×. Skill-tree mastery is used if higher.
+- **Progress**: average gain in weight, reps, hold time or distance against your own previous 4 weeks, capped at 4% a week or 15% a month, plus 10 per skill unlocked in the period. Machine cardio, planks excepted, and warm-up moves give no progress.
+- Sets outside the limits (500 kg, 300 reps, 600 min, 3600 s, 100 km, nothing negative) are ignored.
 - **Overall**: 40% consistency + 30% progress + 30% strength.
 
 The server recomputes all four from synced workouts (`compute-scores`) with the same `scoring.js` the app uses. The phone cannot write scores. A user can still log workouts they did not do; that is self-reported training, and guild masters can remove members.
@@ -219,3 +220,14 @@ Art lives in `www/assets/hero/` and is registered in `ART` (and `HERO_VIDEO` for
 - Shipped in 3.6.0: physique stages 2 to 4 for the Signature outfit, hunter and huntress (made with Gemini from the stage 1 art). Urban, Royal and the four new outfits still use their base art at every stage.
 - `python3 pipeline/fit_art.py <generated.png> <reference key> <output key>` cuts a generated image out (rembg, isnet-anime) and fits it to the exact size and foot position of the reference still, so switching stage never moves the hunter.
 - No database change in 3.6.0.
+
+## 3.7.0: bug fixes, fairer scores, cleaner screens
+- Typing is never interrupted: redraws from sync, account refresh or the update check wait until the field is left (`bgRender`). Sync hashes ignore field order, so unchanged data no longer counts as news.
+- Sign-in survives server errors: only a refused refresh token (400, 401, 403) signs out. Parallel calls share one refresh.
+- "Best" means best ever from 2026-12-23. Earlier days keep the XP they earned, so nobody loses a level.
+- Scores: home training earns strength and progress, at least 3 training days a week are expected, impossible sets are ignored. `scoring.js` changed, so `compute-scores` and `party` must be deployed (done by the workflow).
+- A forgotten workout can be added for 2 days. A harder skill proves the easier ones before it.
+- Android Back closes a sheet, then goes to Home, then leaves the app (`window.ascBack`, MainActivity.java).
+- Outfits renamed: Vanguard is Warlord, Ascended (outfit) is Apex. Earned outfits survive a restart. Missing stage art shows the nearest stage.
+- Looks: today's workout is on the first screen, rank-coloured light behind the hunter, Settings in four pages, no "Art coming" tiles, small text raised to 12 px.
+- No database change in 3.7.0.

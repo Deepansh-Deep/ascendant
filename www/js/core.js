@@ -1,6 +1,6 @@
 "use strict";
 /* ===== CONSTANTS ===== */
-const VERSION = "3.6.0";
+const VERSION = "3.7.0";
 const MUSCLES = ["Chest","Back","Shoulders","Biceps","Triceps","Legs","Abs","Cardio"];
 const OPTIONS = {
   Chest:["Bench Press","Incline Dumbbell Press","Chest Press Machine","Pec Deck Fly","Cable Crossover","Push-ups"],
@@ -44,6 +44,7 @@ const short = k => fmt(fromKey(k),{day:"numeric",month:"short"});
 /* ===== STATE ===== */
 let S = null;
 const UI = {tab:"home", weekOff:0, sel:null, period:"week", onb:null, pending:null, trainTab:"today", studioTab:"body", statEx:null};
+const OUTFIT_RENAMED = {vanguard: "warlord", ascended: "apex"};
 function migrate(s){
   if (!s) return s;
   s.v = 3; s.theme = ({iron:"gold", shadow:"gold"})[s.theme] || s.theme || "gold"; s.pro = !!s.pro;
@@ -52,7 +53,9 @@ function migrate(s){
   if (!s.settings.remind) s.settings.remind = {on:false, time:"18:30"};
   if (!("seenReport" in s)) s.seenReport = null;
   s.hero = s.hero === "female" || s.hero === "male" ? s.hero : (s.look && s.look.gender === "female") || (s.char && s.char.body === "f") ? "female" : "male";
-  if (!["signature", "urban", "royal"].includes(s.outfit)) s.outfit = "signature";
+  s.outfit = OUTFIT_RENAMED[s.outfit] || s.outfit;
+  if (!["signature", "urban", "royal", "warlord", "crowned", "victor", "apex"].includes(s.outfit)) s.outfit = "signature";   // if it is not earned, the stage shows Signature
+  if (s.unlocks && Array.isArray(s.unlocks.outfits)) s.unlocks.outfits = s.unlocks.outfits.map(o => OUTFIT_RENAMED[o] || o);
   delete s.look; delete s.owned; delete s.wallet; delete s.ownedV2; delete s.seenEvo;
   s.achieved = s.achieved || {}; s.guild = s.guild || null;
   s.style = s.style || "gym"; s.path = s.path || "solo"; s.pass = !!s.pass;
@@ -77,18 +80,24 @@ const focusText = ms => ms.length ? ms.join(" + ") : "Rest day";
 
 /* ===== ENGINE ===== */
 function setScore(ex,s){ const kg=+s.kg||0, r=+s.reps||0; if (RUN.has(ex)) return +s.km||0; if (TIMED.has(ex)||HOLD.has(ex)) return r; if (BODYW.has(ex)) return r+kg; return kg*(1+r/30); }
-const validSets = sets => (sets||[]).filter(s => +s.reps > 0);
-function bestSet(ex,sets){ let b=null,bs=-1; for (const s of validSets(sets)){ const v=setScore(ex,s); if(v>bs){bs=v;b=s;} } return b?{set:b,score:bs}:null; }
-function daySets(log){ return log && log.type==="workout" ? log.entries.reduce((a,e)=>a+validSets(e.sets).length,0) : 0; }
-function dayVolume(log){ if(!log||log.type!=="workout") return 0; let v=0; for(const e of log.entries){ if(!isWeighted(e.ex)) continue; for(const s of validSets(e.sets)) v+=(+s.kg||0)*(+s.reps||0);} return v; }
+/* Typing limits, the same as in scoring.js: nothing below zero, nothing nobody can lift. */
+const LIMIT = {kg:500, reps:300, min:600, sec:3600, km:100};
+const maxFor = (ex,key) => key==="kg" ? LIMIT.kg : key==="km" ? LIMIT.km : HOLD.has(ex) ? LIMIT.sec : TIMED.has(ex)||RUN.has(ex) ? LIMIT.min : LIMIT.reps;
+const validSets = (sets,ex) => (sets||[]).filter(s => +s.reps > 0 && (ex===undefined || (+s.reps <= maxFor(ex,"reps") && (+s.kg||0) >= 0 && (+s.kg||0) <= LIMIT.kg && (+s.km||0) >= 0 && (+s.km||0) <= LIMIT.km)));
+function bestSet(ex,sets){ let b=null,bs=-1; for (const s of validSets(sets,ex)){ const v=setScore(ex,s); if(v>bs){bs=v;b=s;} } return b?{set:b,score:bs}:null; }
+function daySets(log){ return log && log.type==="workout" ? log.entries.reduce((a,e)=>a+validSets(e.sets,e.ex).length,0) : 0; }
+function dayVolume(log){ if(!log||log.type!=="workout") return 0; let v=0; for(const e of log.entries){ if(!isWeighted(e.ex)) continue; for(const s of validSets(e.sets,e.ex)) v+=(+s.kg||0)*(+s.reps||0);} return v; }
 const levelOf = xp => Math.min(60, Math.floor((-175+Math.sqrt(30625+100*(200+xp)))/50 + 1e-9));
 const xpAt = L => 200*(L-1)+25*L*(L-1);
 const rankOf = L => { let r=RANKS[0]; for (const x of RANKS) if (L>=x[0]) r=x; return r; };
 const monthOf = k => k.slice(0,7);
 
+/* From this day a "best" means your best ever on that exercise. Before it, beating the last session was enough;
+   those days keep the XP they earned, so nobody loses a level. */
+const BEST_EVER_FROM = "2026-12-23";
 function compute(){
   const t = TODAY(), start = S.profile.startDate, end = todayD();
-  const days = {}, lastBest = {}, shieldUsed = {}, weekMap = {};
+  const days = {}, lastBest = {}, topBest = {}, shieldUsed = {}, weekMap = {};
   let xp = 0, streak = 0, best = 0, workouts = 0, beatsAll = 0;
   for (let d = fromKey(start); d <= end; d = addDays(d,1)){
     const k = keyOf(d), log = S.logs[k], ms = musclesOn(k), planned = ms.length>0;
@@ -97,8 +106,9 @@ function compute(){
     if (did){
       workouts++; x = XP.workout + Math.min(XP.setCap, sets*XP.set);
       for (const e of log.entries){ const b = bestSet(e.ex,e.sets); if (!b) continue;
-        if (lastBest[e.ex]!==undefined && b.score > lastBest[e.ex]+1e-9){ x += XP.beat; beats.push(e.ex); }
-        lastBest[e.ex] = b.score; }
+        const ref = k >= BEST_EVER_FROM ? topBest[e.ex] : lastBest[e.ex];
+        if (ref!==undefined && b.score > ref+1e-9){ x += XP.beat; beats.push(e.ex); }
+        lastBest[e.ex] = b.score; topBest[e.ex] = Math.max(topBest[e.ex] ?? -1, b.score); }
     }
     if (!planned && !did && S.checkins[k]) x += XP.checkin;
     let status;
@@ -146,7 +156,7 @@ function gradeOf(w){ if (!w.planned) return null; const p = w.plannedDone/w.plan
 const GRADE_LINE = {S:"Flawless week. The System is impressed.",A:"Strong week. Keep the chain going.",B:"Solid, but you left days on the table.",C:"Half effort gets half results.",D:"This week beat you. Next week, you beat it."};
 function lastSession(ex, beforeKey){
   const ks = Object.keys(S.logs).filter(k => k<beforeKey).sort().reverse();
-  for (const k of ks){ const l = S.logs[k]; if (l.type!=="workout") continue; const e = l.entries.find(e=>e.ex===ex); if (e && validSets(e.sets).length) return {k, sets:validSets(e.sets)}; }
+  for (const k of ks){ const l = S.logs[k]; if (l.type!=="workout") continue; const e = l.entries.find(e=>e.ex===ex); if (e && validSets(e.sets, e.ex).length) return {k, sets:validSets(e.sets, e.ex)}; }
   return null;
 }
 const currentWeight = () => S.weights.length ? S.weights[S.weights.length-1].kg : S.profile.startWeight;
@@ -217,10 +227,10 @@ const metricOf = (ex,s) => RUN.has(ex) ? (+s.km||0) : (+s.reps||0);
 function skillState(){
   const best = {};   // ex -> [{date, v}]
   for (const k of Object.keys(S.logs).sort()){ const l = S.logs[k]; if (l.type!=="workout" || k<S.profile.startDate) continue;
-    for (const e of l.entries) for (const s of validSets(e.sets)) (best[e.ex] = best[e.ex] || []).push({date:k, v:metricOf(e.ex,s)}); }
+    for (const e of l.entries) for (const s of validSets(e.sets,e.ex)) (best[e.ex] = best[e.ex] || []).push({date:k, v:metricOf(e.ex,s)}); }
   const unlocked = [], trees = {};
   for (const t of SKILLS){ let prev = null, count = 0, next = null;
-    for (let i=0;i<t.nodes.length;i++){ const [ex,target] = t.nodes[i]; const hits = (best[ex]||[]).filter(h => h.v >= target).map(h=>h.date).sort();
+    for (let i=0;i<t.nodes.length;i++){ const [ex,target] = t.nodes[i]; const hits = t.nodes.slice(i).flatMap(([x,g]) => (best[x]||[]).filter(h => h.v >= g).map(h=>h.date)).sort();   // a harder step proves the easier ones
       const top = Math.max(0, ...(best[ex]||[]).map(h=>h.v));
       if (!hits.length || (i>0 && prev===null)){ next = {i, ex, target, best: top}; break; }
       const d = hits[0] > (prev||"") ? hits[0] : prev; prev = d; count++; unlocked.push({tree:t.id, i, ex, target, date:d}); }
@@ -239,7 +249,7 @@ function bodyStages(){
   for (const k in S.logs){ const l = S.logs[k]; if (l.type!=="workout" || k<S.profile.startDate) continue;
     const wk = keyOf(mondayOf(fromKey(k)));
     for (const e of l.entries){ const r = REGION[MUSCLE_OF[e.ex]]; if (!r) continue; const id = wk+r;
-      const add = Math.min(validSets(e.sets).length, Math.max(0, 20 - (weekly[id]||0))); weekly[id] = (weekly[id]||0) + add; sets[r] += add; } }
+      const add = Math.min(validSets(e.sets, e.ex).length, Math.max(0, 20 - (weekly[id]||0))); weekly[id] = (weekly[id]||0) + add; sets[r] += add; } }
   const stages = {}; for (const r in sets){ let st = 1; STAGE_AT.forEach((v,i)=>{ if (sets[r]>=v) st = i+1; }); stages[r] = st; }
   return {sets, stages};
 }

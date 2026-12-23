@@ -20,19 +20,23 @@ const Hero2D = (() => {
     SSS: {core: "#F3E8FF", main: "#8E4DFF", deep: "#0B0614", style: 1},
     ASC: {core: "#FFFFFF", main: "#BFE8FF", deep: "#3A5BFF", style: 2}
   };
-  const OUTFITS = ["signature", "urban", "royal", "vanguard", "crowned", "victor", "ascended"];
+  const OUTFITS = ["signature", "urban", "royal", "crowned", "victor", "warlord", "apex"];
   /* 3.6: art that exists, as assets/hero/<key>.webp. Keys: <male|female>_<outfit> for an outfit, plus _s2 / _s3 / _s4 for
      physique stages (Forged, Tempered, Ascended). Add a key here when its file is added. Missing art falls back to the
-     closest earlier stage, then to the outfit's base art, then to Signature. */
+     nearest stage that has art (lower first, else higher), then to Signature. */
   const ART = {male_signature: 1, male_urban: 1, male_royal: 1, female_signature: 1, female_urban: 1, female_royal: 1,
     male_signature_s2: 1, male_signature_s3: 1, male_signature_s4: 1, female_signature_s2: 1, female_signature_s3: 1, female_signature_s4: 1};
   /* art that has an idle video (green screen, framed exactly like its still): assets/hero/<key>.webm / .mp4 */
   const HERO_VIDEO = {male_signature: true};
-  function keyFor(hero, outfit, stage){
-    const g = hero === "female" ? "female" : "male", base = g + "_" + (ART[g + "_" + outfit] ? outfit : "signature");
+  /* nearest stage that has art: lower first, else higher */
+  function stageKey(g, outfit, stage){
+    const base = g + "_" + outfit;
     for (let s = Math.min(4, stage || 1); s >= 2; s--) if (ART[base + "_s" + s]) return base + "_s" + s;
-    return base;
+    if (ART[base]) return base;
+    for (let s = 2; s <= 4; s++) if (ART[base + "_s" + s]) return base + "_s" + s;
+    return null;
   }
+  function keyFor(hero, outfit, stage){ const g = hero === "female" ? "female" : "male"; return stageKey(g, outfit, stage) || stageKey(g, "signature", stage); }
   const hex = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
 
   const VS = `attribute vec2 aP; varying vec2 vF; void main(){ vF = aP * 0.5 + 0.5; gl_Position = vec4(aP, 0.0, 1.0); }`;
@@ -238,7 +242,7 @@ const Hero2D = (() => {
     if (st.burst > 0) st.burst = Math.max(0, st.burst - dt / 1.6);
     const [w, h] = size(); gl.viewport(0, 0, w, h);
     // character rect: as tall as the stage allows, bottom aligned, centred
-    const rh = Math.min(h * 0.94, (w * 0.98) / entry.aspect), rw = rh * entry.aspect, rx = (w - rw) / 2, ry = h * 0.005;
+    const rh = Math.min(h * 1.07, (w * 1.12) / entry.aspect), rw = rh * entry.aspect, rx = (w - rw) / 2, ry = h * 0.005;
     const t = REDUCED || st.still ? 4.0 : (now - t0) / 1000, e = st.burst * st.burst * (3 - 2 * st.burst);
     const tex = upload(entry);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex.img); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tex.mask);
@@ -280,7 +284,7 @@ const Hero2D = (() => {
     burst(){ if (REDUCED) return; st.burst = 1; kick(); },
     /* the character art as a canvas (for share cards) */
     async art(hero, outfit, stage){ return (await load(keyFor(hero, outfit, stage))).img; },
-    keyFor, hasArt: key => !!ART[key], hasVideo: key => !!HERO_VIDEO[key],
+    keyFor, hasArt: key => !!ART[key], hasOutfit: (hero, outfit) => !!stageKey(hero === "female" ? "female" : "male", outfit, 1), hasVideo: key => !!HERO_VIDEO[key],
     state: st
   };
 })();

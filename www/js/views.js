@@ -9,22 +9,31 @@ const logKey = () => UI.editKey || TODAY();
 
 /* ---------------- render ---------------- */
 function render(){
+  UI.redraw = false;
   const root = document.documentElement;
   root.dataset.theme = (S && S.theme) || "gold";
   root.dataset.font = fontKey();
   if (UI.auth){ renderAuth(); $("#nav").innerHTML = ""; $("#pbar").innerHTML = ""; return; }
   if (!S || UI.onb){ renderOnboarding(); $("#nav").innerHTML = ""; return; }
   const C = compute();
+  root.style.setProperty("--rk", Hero2D.PALETTES[C.rank[1]].main);
   const V = {home:viewHome, train:viewTrain, hunter:viewHunter, progress:viewProgress, guild:viewGuild, settings:viewSettings}[UI.tab] || viewHome;
   $("#app").innerHTML = updateBar() + (S.demo ? `<div class="demo-bar"><span>Demo data. These workouts are generated examples, not your training.</span><button data-act="reset">${CLOUD_ON ? "Leave demo" : "Start my own"}</button></div>` : "") + V(C);
   $("#nav").innerHTML = `<div class="nav-in">${TABS.map(([k, l, i]) => `<button class="${UI.tab === k ? "on" : ""}" data-act="tab" data-v="${k}" ${UI.tab === k ? 'aria-current="page"' : ""}>${ICON[i]}<span>${l}</span></button>`).join("")}</div>`;
   $("#pbar").innerHTML = "";
+  if (UI.shown !== UI.tab){ UI.shown = UI.tab; const el = $("#app"); el.classList.remove("enter"); void el.offsetWidth; el.classList.add("enter"); }
   mountStage();
   if (!UI.achInit){ UI.achInit = true; C.ach.forEach(id => { if (!S.achieved[id]) S.achieved[id] = TODAY(); }); save(); }
   else checkAchievements(C);
   if (UI.tab === "guild") guildLoad();
   if (!UI.charSwept && !S.demo){ UI.charSwept = true; setTimeout(() => { if (!$("#cer").innerHTML && !UI.queue?.length) charSweep(); }, 900); }
 }
+
+/* Redraws that nobody tapped for (sync, account refresh, update check) wait while a field on the page is in use,
+   so the keyboard never closes in the middle of a set. */
+const typing = () => { const el = document.activeElement; return !!(el && el.matches && el.matches("input,textarea,select") && el.closest("#app")); };
+function bgRender(){ if (typing() || UI.editKey) UI.redraw = true; else render(); }
+document.addEventListener("focusout", () => setTimeout(() => { if (UI.redraw && !typing() && !UI.editKey) render(); }, 700));
 
 /* stage bridge (works in onboarding too): the 2D hero with its earned aura */
 const heroOf = () => UI.onb ? (UI.onb.hero || "male") : (S && S.hero) || "male";
@@ -66,21 +75,19 @@ function viewHome(C){
     <button class="stage-cta" data-act="tab" data-v="hunter">Aura ${Math.round(C.aura * 100)}%</button>
     <div class="hero-info">
       <div class="hero-id"><button class="ring-btn" data-act="photo" aria-label="${S.profile.photo ? "Change" : "Add"} profile photo">${avatarRing(S.profile.photo, S.hunterName || S.profile.name, C.level, 58)}</button>
-        <div class="hid"><div class="h-name"><span class="glow" data-rank="${C.rank[1]}">${esc(S.hunterName || S.profile.name)}</span>${S.partyCrown && S.partyCrown === keyOf(mondayOf(todayD())) && typeof PIC !== "undefined" ? PIC.crown : ""}</div><div class="h-user">@${esc(S.profile.name)}</div><div class="h-tags">${titleOf(C) ? `<span class="title-tag">${esc(titleOf(C))}</span>` : ""}<span>${C.rank[2]} rank</span><span>${AURA_NAME[C.rank[1]]}</span>${doneToday ? `<span class="charged">Charged</span>` : ""}</div></div></div>
+        <div class="hid"><div class="h-name"><span class="glow" data-rank="${C.rank[1]}">${esc(S.hunterName || S.profile.name)}</span>${S.partyCrown && S.partyCrown === keyOf(mondayOf(todayD())) && typeof PIC !== "undefined" ? PIC.crown : ""}</div><div class="h-tags">${titleOf(C) ? `<span class="title-tag">${esc(titleOf(C))}</span>` : ""}<span>${C.rank[2]} rank</span><span>${AURA_NAME[C.rank[1]]}</span>${doneToday ? `<span class="charged">Charged</span>` : ""}</div></div></div>
       <div class="lvl-row"><span class="lvl">Level <b class="num">${C.level}</b></span><span class="xp num">${nf(C.into)} / ${nf(C.need)} XP</span></div>
       <div class="xpbar" role="progressbar" aria-valuenow="${xpPct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${xpPct}%"></i></div>
       <div class="evo-next">${nr ? `Next rank: <b>${nr[2]}</b> at level ${nr[0]}, ${nf(xpAt(nr[0]) - C.xp)} XP away` : "Highest rank reached"}</div>
+      <div class="today-card"><div class="row between"><div><div class="k">Today</div><h3>${restDay ? "Recovery day" : focusText(td.ms.length ? td.ms : musclesFromLog(t))}</h3></div>${status}</div>
+    ${restDay ? `<p class="mute sm">How does your body feel?</p><div class="moods">${MOODS.map(m => `<button class="mood ${S.checkins[t] === m ? "on" : ""}" data-act="checkin" data-v="${m}">${m}</button>`).join("")}</div>
+        <button class="btn ghost" data-act="go-today">Train anyway</button>`
+      : doneToday ? `<p class="mute sm">${td.sets} sets logged${td.beats.length ? `, new best on ${td.beats.length} exercise${td.beats.length > 1 ? "s" : ""}` : ""}.</p><button class="btn ghost" data-act="go-today">View today's log</button>`
+      : td.status === "skipped" ? `<button class="btn ghost" data-act="go-today">Log a workout instead</button>`
+      : `<button class="btn" data-act="go-today">${inProgress ? `Continue workout, ${daySets(log)} sets so far` : "Start today's workout"}</button>`}</div>
     </div>
   </section>
 
-  <section class="card today-card">
-    <div class="row between"><div><div class="k">Today</div><h3>${restDay ? "Recovery day" : focusText(td.ms.length ? td.ms : musclesFromLog(t))}</h3></div>${status}</div>
-    ${restDay ? `<p class="mute sm">How does your body feel?</p><div class="moods">${MOODS.map(m => `<button class="mood ${S.checkins[t] === m ? "on" : ""}" data-act="checkin" data-v="${m}">${m}</button>`).join("")}</div>
-        <button class="btn ghost" data-act="go-today">Train anyway</button>`
-      : doneToday ? `<p class="mute sm">${td.sets} sets logged${td.beats.length ? `, beat your last session on ${td.beats.length} exercise${td.beats.length > 1 ? "s" : ""}` : ""}.</p><button class="btn ghost" data-act="go-today">View today's log</button>`
-      : td.status === "skipped" ? `<button class="btn ghost" data-act="go-today">Log a workout instead</button>`
-      : `<button class="btn" data-act="go-today">${inProgress ? `Continue workout, ${daySets(log)} sets so far` : "Start today's workout"}</button>`}
-  </section>
 
   <section class="card">
     ${secH("Challenges", `<span class="tiny mute">Reset daily and on Monday</span>`)}
@@ -158,6 +165,9 @@ function bestBefore(ex, k){
 }
 const metricName = ex => isWeighted(ex) ? "Estimated 1-rep max" : RUN.has(ex) ? "Distance" : HOLD.has(ex) ? "Hold" : TIMED.has(ex) ? "Minutes" : "Reps";
 const metricFmt = (ex, v) => isWeighted(ex) ? `${(Math.round(v * 2) / 2)} kg` : RUN.has(ex) ? `${v} km` : HOLD.has(ex) ? `${Math.round(v)} s` : TIMED.has(ex) ? `${v} min` : `${Math.round(v)}`;
+const LATE_DAYS = 2;   // a forgotten workout can be added for this many days
+const canLogLate = k => k < TODAY() && k >= S.profile.startDate && k >= keyOf(addDays(todayD(), -LATE_DAYS)) && !daySets(S.logs[k]);
+const lateBtn = k => canLogLate(k) ? `<button class="btn ghost" data-act="late-log" data-k="${k}">I trained, add it</button>` : "";
 function dayView(C, k){
   const t = TODAY(), d = fromKey(k), ms = musclesOn(k), log = S.logs[k], x = C.days[k], editing = UI.editKey === k;
   const head = `<div class="dayhead"><div class="sm mute">${fmt(d, {weekday:"long", day:"numeric", month:"long"})}</div><h2>${focusText(ms.length ? ms : musclesFromLog(k))}</h2></div>`;
@@ -165,9 +175,9 @@ function dayView(C, k){
   if (k > t) return head + `<div class="card"><span class="pill">Coming up</span>${ms.length ? `<div class="chips">${exFor(ms).map(e => `<span class="chip static">${esc(e)}</span>`).join("")}</div>` : `<p class="mute sm">Rest and recover.</p>`}</div>` + history(k);
   if (k < t && !editing){
     if (x && x.did) return head + `<div class="row gap"><span class="pill good">Done</span><span class="pill acc">+${x.xp} XP</span><button class="link" data-act="edit-day" data-k="${k}">Edit this log</button></div>` + doneList(log, x, k) + history(k);
-    if (x && x.status === "shielded") return head + `<div class="card empty"><span class="pill shield">Shield used</span><p>You missed this day, but your monthly streak shield saved your streak.</p></div>` + history(k);
-    if (ms.length) return head + `<div class="card empty"><span class="pill bad">${x && x.status === "skipped" ? "Skipped" : "Missed"}</span><p>No workout was logged. Missed days stay missed.</p></div>` + history(k);
-    return head + `<div class="card empty">Rest day${S.checkins[k] ? `. You felt ${S.checkins[k].toLowerCase()}.` : "."}</div>`;
+    if (x && x.status === "shielded") return head + `<div class="card empty"><span class="pill shield">Shield used</span><p>You missed this day, but your monthly streak shield saved your streak.</p>${lateBtn(k)}</div>` + history(k);
+    if (ms.length) return head + `<div class="card empty"><span class="pill bad">${x && x.status === "skipped" ? "Skipped" : "Missed"}</span><p>${canLogLate(k) ? "No workout was logged. Trained but forgot? You can still add it for 2 days." : "No workout was logged, and it is too late to add one."}</p>${lateBtn(k)}</div>` + history(k);
+    return head + `<div class="card empty"><p>Rest day${S.checkins[k] ? `. You felt ${S.checkins[k].toLowerCase()}.` : "."}</p>${lateBtn(k)}</div>`;
   }
   if (k === t){
     if (!ms.length && !(log && log.type === "workout")) return head + `<div class="card empty"><p>Rest day. Recovery is part of leveling up.</p><button class="btn ghost" data-act="train-anyway">Train anyway</button></div>`;
@@ -188,21 +198,21 @@ function dayView(C, k){
       <div class="ex-ref"><span>${last ? `Last, ${short(last.k)}: <b>${last.sets.map(s => fmtSet(e.ex, s)).join(", ")}</b>` : "First time. Set your baseline."}</span>
       ${best ? `<span>Best: <b>${fmtSet(e.ex, best.set)}</b>${isWeighted(e.ex) ? `, est. 1RM ${metricFmt(e.ex, best.score)}` : ""}</span>` : ""}</div>
       <div class="sets">${rows}</div><div class="row between"><button class="addset" data-act="addset" data-e="${ei}">${ICON.plus}Add set</button>${last ? `<button class="addset" data-act="repeat" data-e="${ei}">Same as last time</button>` : ""}</div></div>`; }).join("");
-  return head + `<div class="row gap"><span class="pill acc">${editing ? "Editing" : "Today"}</span><span class="tiny mute"><b id="setcount">${daySets(L)}</b> sets logged.${editing ? "" : " Rest timer starts when a set is complete."}</span></div>
+  return head + `<div class="row gap"><span class="pill acc">${editing ? "Editing" : "Today"}</span><span class="tiny mute"><b id="setcount">${daySets(L)}</b> sets logged.${editing ? "" : " The rest timer starts by itself."}</span></div>
     ${cards}<button class="btn ghost" data-act="add-ex">${ICON.plus}Add exercise</button>
     ${editing ? `<div class="grid2"><button class="btn ghost" data-act="discard-edit">Discard changes</button><button class="btn" data-act="save-edit">Save changes</button></div>`
       : `<button class="btn" data-act="finish">Save workout</button>${ms.length ? `<button class="btn quiet" data-act="mark-rest">I rested today</button>` : ""}`}${history(k)}`;
 }
 function doneList(log, x, k){
-  return log.entries.filter(e => validSets(e.sets).length).map(e => { const best = bestBefore(e.ex, k), b = bestSet(e.ex, e.sets), pr = best && b.score > best.score + 1e-9;
-    return `<div class="ex"><div class="row between"><button class="ex-name" data-act="ex-hist" data-e="${esc(e.ex)}">${esc(e.ex)}<span class="tiny mute">History</span></button>${pr ? '<span class="pill pr">New PR</span>' : x.beats.includes(e.ex) ? '<span class="pill good">Beat last time</span>' : ""}</div>
-    <div class="sets">${validSets(e.sets).map((s, i) => `<div class="line"><span class="mute">Set ${i + 1}</span><span class="num">${fmtLong(e.ex, s)}</span></div>`).join("")}</div></div>`; }).join("");
+  return log.entries.filter(e => validSets(e.sets, e.ex).length).map(e => { const best = bestBefore(e.ex, k), b = bestSet(e.ex, e.sets), pr = best && b.score > best.score + 1e-9;
+    return `<div class="ex"><div class="row between"><button class="ex-name" data-act="ex-hist" data-e="${esc(e.ex)}">${esc(e.ex)}<span class="tiny mute">History</span></button>${pr ? '<span class="pill pr">New PR</span>' : ""}</div>
+    <div class="sets">${validSets(e.sets, e.ex).map((s, i) => `<div class="line"><span class="mute">Set ${i + 1}</span><span class="num">${fmtLong(e.ex, s)}</span></div>`).join("")}</div></div>`; }).join("");
 }
 function history(k){
   const w = wd(fromKey(k)), past = Object.keys(S.logs).filter(x => x < k && wd(fromKey(x)) === w && daySets(S.logs[x]) > 0).sort().reverse().slice(0, 3);
   if (!past.length) return "";
   return `<div class="sec-h"><h3>Previous ${DAYS[w]}s</h3></div><div class="card">${past.map(p => { const l = S.logs[p];
-    const top = l.entries.filter(e => validSets(e.sets).length).slice(0, 3).map(e => `${esc(e.ex)} ${fmtSet(e.ex, bestSet(e.ex, e.sets).set)}`).join(", ");
+    const top = l.entries.filter(e => validSets(e.sets, e.ex).length).slice(0, 3).map(e => `${esc(e.ex)} ${fmtSet(e.ex, bestSet(e.ex, e.sets).set)}`).join(", ");
     return `<div class="line block"><div class="row between"><b>${short(p)}</b><span class="tiny mute">${daySets(l)} sets</span></div><div class="tiny mute">${top}</div></div>`; }).join("")}</div>`;
 }
 function viewHistory(C){
@@ -220,7 +230,7 @@ function viewHistory(C){
 }
 function exHistory(ex){
   const rows = Object.keys(S.logs).sort().map(k => { const l = S.logs[k]; if (l.type !== "workout") return null; const e = l.entries.find(e => e.ex === ex); if (!e) return null;
-    const b = bestSet(ex, e.sets); return b ? {k, b, sets: validSets(e.sets)} : null; }).filter(Boolean);
+    const b = bestSet(ex, e.sets); return b ? {k, b, sets: validSets(e.sets, e.ex)} : null; }).filter(Boolean);
   if (!rows.length) return modal(`<h2>${esc(ex)}</h2><p class="mute">No completed sets yet. Log one to start the history.</p><button class="btn" data-act="close">Close</button>`);
   let best = -1; const prK = new Set(); rows.forEach(r => { if (r.b.score > best + 1e-9){ if (best >= 0) prK.add(r.k); best = r.b.score; } });
   const top = rows.reduce((a, r) => r.b.score > a.b.score ? r : a, rows[0]);
@@ -260,9 +270,9 @@ function panelAura(C){
     <div class="line"><span>Base</span><span class="num"><b>${Math.round(AURA_BASE * 100)}</b> <span class="tiny mute">/ ${Math.round(AURA_BASE * 100)}</span></span></div></section>
   <section class="card">${secH("Aura by rank", nr ? `<span class="tiny mute">${nr[2]} at level ${nr[0]}</span>` : "")}
     <div class="aura-ranks">${RANKS.map(r => `<div class="ar ${C.level >= r[0] ? "got" : ""} ${C.rank[0] === r[0] ? "cur" : ""}" style="--ac:${Hero2D.PALETTES[r[1]].main}"><i></i><b>${r[1]}</b><span>${AURA_NAME[r[1]]}</span></div>`).join("")}</div></section>
-  <section class="card"><div class="row between gap"><div class="grow"><h3>Your hunter</h3><div class="tiny mute">Switch hunter any time. Outfits unlock with level, rank, physique, party crowns and battle wins.</div></div>
+  <section class="card"><div class="row between"><h3>Your hunter</h3>
     <div class="seg mini">${HEROES.map(([k, n]) => `<button class="${(S.hero || "male") === k ? "on" : ""}" data-act="set-hero" data-v="${k}">${n}</button>`).join("")}</div></div>
-    <div class="sub-h">Outfit</div><div class="outfits">${OUTFIT_NAMES.map(([k, n]) => `<button class="of ${(S.outfit || "signature") === k ? "on" : ""} ${outfitOpen(k, C.level) ? "" : "locked"}" data-act="set-outfit" data-v="${k}" aria-pressed="${(S.outfit || "signature") === k}"><img src="${heroImg(S.hero, k, physStage())}" alt="" loading="lazy"><span>${n}</span>${outfitOpen(k, C.level) ? "" : `<em>Level ${OUTFIT_LEVEL[k]}</em>`}</button>`).join("")}${extraOutfitTiles(C)}</div>
+    <p class="tiny mute">Outfits unlock with level, rank, physique, party crowns and battle wins.</p><div class="outfits">${OUTFIT_NAMES.map(([k, n]) => `<button class="of ${(S.outfit || "signature") === k ? "on" : ""} ${outfitOpen(k, C.level) ? "" : "locked"}" data-act="set-outfit" data-v="${k}" aria-pressed="${(S.outfit || "signature") === k}"><img class="${heroFit(S.hero, k)}" src="${heroImg(S.hero, k, physStage())}" alt="" loading="lazy"><span>${n}</span>${outfitOpen(k, C.level) ? "" : `<em>Level ${OUTFIT_LEVEL[k]}</em>`}</button>`).join("")}${extraOutfitTiles(C)}</div>
     <div class="opt"><label class="opt-l" for="hn">Hunter name</label><input id="hn" class="input" maxlength="18" data-hn value="${esc(S.hunterName || "")}" placeholder="${esc(S.profile.name)}"></div></section>`;
 }
 function panelMuscles(C){
@@ -287,11 +297,11 @@ function viewProgress(C){
   for (const k in C.days){ if (k < fk || k > tk) continue; const x = C.days[k];
     if (x.did) o.workouts++; if (x.planned && k < TODAY()){ o.planned++; if (x.did) o.done++; } if (x.status === "missed") o.missed++;
     o.sets += x.sets; o.volume += x.volume; o.xp += x.xp; o.beats += x.beats.length;
-    const l = S.logs[k]; if (l && l.type === "workout") for (const e of l.entries){ const n = validSets(e.sets).length; if (n) musc[MUSCLE_OF[e.ex] || "Other"] = (musc[MUSCLE_OF[e.ex] || "Other"] || 0) + n; } }
+    const l = S.logs[k]; if (l && l.type === "workout") for (const e of l.entries){ const n = validSets(e.sets, e.ex).length; if (n) musc[MUSCLE_OF[e.ex] || "Other"] = (musc[MUSCLE_OF[e.ex] || "Other"] || 0) + n; } }
   // last 8 weeks
   const weeks = []; for (let i = 7; i >= 0; i--){ const m = addDays(mondayOf(t), -7 * i); if (keyOf(addDays(m, 6)) < S.profile.startDate) continue; const w = weekStats(C, m); weeks.push({l: short(keyOf(m)).split(" ")[0] + " " + short(keyOf(m)).split(" ")[1].slice(0, 3), v: w.volume, s: w.sets, c: w.planned ? Math.round(w.plannedDone / w.planned * 100) : 0}); }
   // strength trend
-  const exCount = {}; for (const k in S.logs){ const l = S.logs[k]; if (l.type !== "workout") continue; for (const e of l.entries) if (validSets(e.sets).length) exCount[e.ex] = (exCount[e.ex] || 0) + 1; }
+  const exCount = {}; for (const k in S.logs){ const l = S.logs[k]; if (l.type !== "workout") continue; for (const e of l.entries) if (validSets(e.sets, e.ex).length) exCount[e.ex] = (exCount[e.ex] || 0) + 1; }
   const exList = Object.keys(exCount).filter(e => exCount[e] >= 2).sort((a, b) => exCount[b] - exCount[a]);
   const ex = exList.includes(UI.statEx) ? UI.statEx : exList[0];
   const exPts = ex ? Object.keys(S.logs).sort().map(k => { const l = S.logs[k]; if (l.type !== "workout") return null; const e = l.entries.find(e => e.ex === ex); const b = e && bestSet(ex, e.sets); return b ? {y: Math.round(b.score * 10) / 10, l: short(k)} : null; }).filter(Boolean).slice(-14) : [];
@@ -309,7 +319,7 @@ function viewProgress(C){
     <div class="stat"><span class="v num">${o.planned ? Math.round(o.done / o.planned * 100) : 0}<small>%</small></span><span class="l">Plan kept</span><span class="h">${o.done} of ${o.planned} days</span></div>
   </div>
   ${o.missed ? `<p class="sm bad-t">${o.missed} planned day${o.missed > 1 ? "s" : ""} missed in this period.</p>` : ""}
-  <section class="card"><h3>Weekly volume</h3><p class="tiny mute">Kilograms moved on weighted lifts, last ${weeks.length} weeks.</p>${weeks.length ? barChart(weeks.map(w => w.v), weeks.map(w => w.l), {label:"Weekly volume", fmt: v => kgfmt(v)}) : ""}</section>
+  <section class="card"><h3>Weekly volume</h3><p class="tiny mute">Kilograms moved, last ${weeks.length} weeks.</p>${weeks.length ? barChart(weeks.map(w => w.v), weeks.map(w => w.l), {label:"Weekly volume", fmt: v => kgfmt(v)}) : ""}</section>
   <section class="card"><h3>Consistency</h3><p class="tiny mute">Share of planned days trained each week.</p>${weeks.length ? barChart(weeks.map(w => w.c), weeks.map(w => w.l), {label:"Weekly consistency", fmt: v => Math.round(v) + "%", h: 90}) : ""}</section>
   <section class="card"><div class="row between"><h3>Strength trend</h3>${exList.length ? `<select class="select" data-sel="statEx" aria-label="Exercise">${exList.map(e => `<option ${e === ex ? "selected" : ""}>${esc(e)}</option>`).join("")}</select>` : ""}</div>
     ${ex ? `<p class="tiny mute">${metricName(ex)} per session${isWeighted(ex) ? ", from weight and reps (Epley)" : ""}.</p>${lineChart(exPts, {label: ex + " trend"})}` : `<p class="mute sm">Log the same exercise twice to see a trend.</p>`}</section>
@@ -329,36 +339,50 @@ function photosBlock(){
 }
 
 /* ---------------- SETTINGS / PLAN ---------------- */
+/* Settings in four short pages, so nothing is more than a screen or two away */
+const SET_TABS = [["plan", "Plan"], ["app", "App"], ["account", "Account"], ["rules", "Rules"]];
 function viewSettings(C){
-  const plan = planOn(TODAY()), st = S.settings, native = !!nativeLN();
-  return `<div class="page-h"><button class="iconbtn" data-act="tab" data-v="home" aria-label="Back">${ICON.left}</button><h1>Plan and settings</h1></div>
-  ${accountCard()}
-  <section class="card row gap">${avatarRing(S.profile.photo, S.profile.name, C.level, 54)}<div class="grow"><h3>@${esc(S.profile.name)}</h3>
-    <div class="tiny mute">${S.profile.height || "?"} cm, goal ${S.profile.goal} kg, since ${fmt(fromKey(S.profile.startDate), {day:"numeric", month:"short", year:"numeric"})}</div></div><button class="btn sm ghost" data-act="edit-profile">Edit</button></section>
-  ${secH("Theme")}<div class="chips">${THEMES.map(([k, n, c]) => `<button class="chip theme-chip ${(S.theme || "gold") === k ? "on" : ""}" data-act="set-theme" data-v="${k}"><i style="--c:${c}"></i>${n}</button>`).join("")}</div>
-  ${secH("Font", `<span class="tiny mute">Changes the whole app</span>`)}<div class="ftiles">${FONTS.map(f => `<button class="ftile ${fontKey() === f[0] ? "on" : ""}" data-font="${f[0]}" data-act="set-font" data-v="${f[0]}" aria-pressed="${fontKey() === f[0]}"><b>${f[1]}</b><span>${f[2]}</span><i>Level 24, 1,280 XP</i></button>`).join("")}</div>
-  ${secH("How you train")}${segs([["gym", "Gym"], ["home", "Home"], ["both", "Both"]], S.style, "style")}
+  const plan = planOn(TODAY()), st = S.settings, native = !!nativeLN(), tab = SET_TABS.some(x => x[0] === UI.stab) ? UI.stab : "plan";
+  const fontTile = f => `<button class="ftile ${fontKey() === f[0] ? "on" : ""}" data-font="${f[0]}" data-act="set-font" data-v="${f[0]}" aria-pressed="${fontKey() === f[0]}"><b>${f[1]}</b><span>${f[2]}</span></button>`;
+  const fonts = UI.allFonts ? FONTS : FONTS.filter((f, i) => i < 4 || f[0] === fontKey());
+  const body = {
+    plan: () => `${secH("How you train")}${segs([["gym", "Gym"], ["home", "Home"], ["both", "Both"]], S.style, "style")}
   <p class="tiny mute">Changes which exercises you can pick. Home shows calisthenics, holds and running.</p>
   ${secH("Weekly split", `<span class="tiny mute">Tap to change</span>`)}
   <section class="card">${DAYS.map((n, i) => `<div class="plan-day"><span class="dn">${n.slice(0, 3)}</span><div class="chips">${MUSCLES.map(m => `<button class="chip ${plan[i].includes(m) ? "on" : ""}" data-act="toggle-day" data-d="${i}" data-m="${m}">${m}</button>`).join("")}</div></div>`).join("")}</section>
   <p class="tiny mute">No muscle selected means rest. Changes apply from today. Past days keep their old plan.</p>
-  ${secH("My exercises")}
-  ${MUSCLES.filter(m => plan.some(p => p.includes(m))).map(m => `<section class="card"><div class="row between"><h3>${m}</h3><div class="row gap"><button class="btn sm quiet" data-act="ex-all" data-m="${m}">Select all</button><button class="btn sm quiet" data-act="ex-none" data-m="${m}">Deselect all</button></div></div>
-    <div class="chips">${optsFor(m).map(e => `<button class="chip ${(S.exercises[m] || []).includes(e) ? "on" : ""} ${isCustom(e) ? "custom" : ""}" data-act="toggle-ex" data-m="${m}" data-e="${esc(e)}">${esc(e)}</button>`).join("")}<button class="chip add" data-act="custom-new" data-m="${m}">${ICON.plus}Add your own</button></div></section>`).join("")}
+${secH("My exercises", `<span class="tiny mute">Tap a muscle</span>`)}
+  <section class="card acc-list">${MUSCLES.filter(m => plan.some(p => p.includes(m))).map(m => { const mine = (S.exercises[m] || []).filter(e => optsFor(m).includes(e)).length, open = UI.exOpen === m;
+    return `<div class="acc-row ${open ? "open" : ""}"><button class="acc-h" data-act="ex-open" data-m="${m}" aria-expanded="${open}"><b>${m}</b><span class="tiny mute">${mine} chosen</span>${ICON.right}</button>
+    ${open ? `<div class="chips">${optsFor(m).map(e => `<button class="chip ${(S.exercises[m] || []).includes(e) ? "on" : ""} ${isCustom(e) ? "custom" : ""}" data-act="toggle-ex" data-m="${m}" data-e="${esc(e)}">${esc(e)}</button>`).join("")}<button class="chip add" data-act="custom-new" data-m="${m}">${ICON.plus}Add your own</button></div>
+    <div class="row gap"><button class="btn sm quiet" data-act="ex-all" data-m="${m}">Select all</button><button class="btn sm quiet" data-act="ex-none" data-m="${m}">Clear</button></div>` : ""}</div>`; }).join("")}</section>
   ${(S.custom || []).some(c => !c.hidden) ? `${secH("Your own exercises")}<section class="card"><p class="tiny mute">They count for your XP, history and records, but not for guild or global scores.</p>${S.custom.filter(c => !c.hidden).map(c => `<div class="line"><div><b>${esc(c.name)}</b><div class="tiny mute">${c.m}, ${(CUSTOM_TYPES.find(t => t[0] === c.t) || CUSTOM_TYPES[0])[1]}</div></div><button class="btn sm quiet" data-act="custom-del" data-e="${esc(c.name)}">Remove</button></div>`).join("")}</section>` : ""}
-  ${secH("Training settings")}<section class="card">
+`,
+    app: () => `${secH("Training settings")}<section class="card">
     <div class="line"><div><b>Daily reminder</b><div class="tiny mute">${native ? "Notification at this time on training days." : "Works in the installed Android app."}</div></div>
       <div class="row gap"><input type="time" class="timeinput" data-set="time" value="${st.remind.time}" aria-label="Reminder time"><button class="switch ${st.remind.on ? "on" : ""}" data-act="remind" role="switch" aria-checked="${st.remind.on}" aria-label="Daily reminder"></button></div></div>
     <div class="line"><div><b>Rest timer</b><div class="tiny mute">Starts after each finished set.</div></div>
       <div class="chips">${[0, 60, 90, 120, 180].map(x => `<button class="chip ${st.rest === x ? "on" : ""}" data-act="rest-len" data-v="${x}">${x ? x + "s" : "Off"}</button>`).join("")}</div></div>
     <div class="line"><div><b>Sounds and vibration</b><div class="tiny mute">Set done, timer end, level up.</div></div><button class="switch ${st.sound ? "on" : ""}" data-act="sound" role="switch" aria-checked="${st.sound}" aria-label="Sounds"></button></div></section>
-  ${secH("Ranks", `<span class="tiny mute">Level ${C.level}</span>`)}
-  <section class="card ladder">${RANKS.map(r => `<div class="rung ${C.level >= r[0] ? "got" : ""} ${C.rank[0] === r[0] ? "cur" : ""}"><span class="lv">${r[1]}</span><div><b><span class="glow" data-rank="${r[1]}">${r[2]}</span></b><div class="tiny mute">${r[3]}</div></div><span class="tiny mute num">Lv ${r[0]}</span></div>`).join("")}</section>
-  ${secH("How XP works")}<section class="card">${[["Finish a workout", "+50"], ["Every set you log (max 20)", "+2"], ["Beat your last session on an exercise", "+25"], ["Each daily challenge", "+" + XP.daily], ["Beat 3 bests in a week", "+50"], ["Weigh in during a week", "+20 (+10 base)"], ["Unlock a skill", "+40"], ["Train every planned day in a week", "+100"], ["Rest-day check-in", "+5"]].map(x => `<div class="line"><span>${x[0]}</span><b class="num acc-t">${x[1]} XP</b></div>`).join("")}
-    <p class="tiny mute">Missed days stay missed. One streak shield per month saves your streak the first time you miss a planned day.</p></section>
-  ${secH("Backup and restore")}<section class="card"><p class="sm mute">Your training data lives only on this phone. Save a backup before changing phones or reinstalling.</p>
+${secH("Theme")}<div class="chips">${THEMES.map(([k, n, c]) => `<button class="chip theme-chip ${(S.theme || "gold") === k ? "on" : ""}" data-act="set-theme" data-v="${k}"><i style="--c:${c}"></i>${n}</button>`).join("")}</div>
+  ${secH("Font", `<span class="tiny mute">Changes the whole app</span>`)}<div class="ftiles">${fonts.map(fontTile).join("")}</div>
+  ${UI.allFonts ? "" : `<button class="btn quiet" data-act="all-fonts">Show all ${FONTS.length} fonts</button>`}`,
+    account: () => `${accountCard()}
+  <section class="card row gap">${avatarRing(S.profile.photo, S.profile.name, C.level, 54)}<div class="grow"><h3>@${esc(S.profile.name)}</h3>
+    <div class="tiny mute">${S.profile.height || "?"} cm, goal ${S.profile.goal} kg, since ${fmt(fromKey(S.profile.startDate), {day:"numeric", month:"short", year:"numeric"})}</div></div><button class="btn sm ghost" data-act="edit-profile">Edit</button></section>
+${secH("Backup and restore")}<section class="card"><p class="sm mute">${CLOUD_ON && Cloud.session ? "Your training is saved to your account, so you get it back by signing in. Progress photos stay only on this phone: save a backup to keep them." : "Your training data lives only on this phone. Save a backup before changing phones or reinstalling."}</p>
     <div class="grid2"><button class="btn ghost sm" data-act="backup">Save backup</button><button class="btn ghost sm" data-act="restore">Restore</button></div></section>
   <div class="grid2">${CLOUD_ON && Cloud.session ? "" : `<button class="btn ghost" data-act="demo">Load demo data</button>`}<button class="btn danger" data-act="reset">Start fresh</button></div>
+`,
+    rules: () => `${secH("Ranks", `<span class="tiny mute">Level ${C.level}</span>`)}
+  <section class="card ladder">${RANKS.map(r => `<div class="rung ${C.level >= r[0] ? "got" : ""} ${C.rank[0] === r[0] ? "cur" : ""}"><span class="lv">${r[1]}</span><div><b><span class="glow" data-rank="${r[1]}">${r[2]}</span></b><div class="tiny mute">${r[3]}</div></div><span class="tiny mute num">Lv ${r[0]}</span></div>`).join("")}</section>
+  ${secH("How XP works")}<section class="card">${[["Finish a workout", "+50"], ["Every set you log (max 20)", "+2"], ["Beat your best ever on an exercise", "+25"], ["Each daily challenge", "+" + XP.daily], ["Beat 3 bests in a week", "+50"], ["Weigh in during a week", "+20 (+10 base)"], ["Unlock a skill", "+40"], ["Train every planned day in a week", "+100"], ["Rest-day check-in", "+5"]].map(x => `<div class="line"><span>${x[0]}</span><b class="num acc-t">${x[1]} XP</b></div>`).join("")}
+    <p class="tiny mute">You can add a forgotten workout for 2 days. After that a missed day stays missed. One streak shield per month saves your streak the first time you miss a planned day.</p></section>
+`
+  };
+  return `<div class="page-h"><button class="iconbtn" data-act="tab" data-v="home" aria-label="Back">${ICON.left}</button><h1>Settings</h1></div>
+  ${segs(SET_TABS, tab, "stab")}
+  ${body[tab]()}
   <p class="tiny mute center">Ascendant ${VERSION}. Offline first. No ads. Free for members.</p>`;
 }
 
@@ -389,7 +413,7 @@ function renderOnboarding(){
       ${used.map(m => `<section class="card"><h3>${m}</h3><div class="chips">${optsFor(m, o.style).map(e => `<button class="chip ${o.ex[m].includes(e) ? "on" : ""}" data-act="onb-ex" data-m="${m}" data-e="${esc(e)}">${esc(e)}</button>`).join("")}</div></section>`).join("")}</div>
       <button class="btn" data-act="onb-next">Next</button>`; }
   if (o.step === 5) body = `<div class="grow"><h1>Choose your hunter</h1><p class="mute sm">Your aura grows as you train. You can switch hunter later.</p>
-      <div class="hero-pick">${HEROES.map(([k, n]) => `<button class="hp ${o.hero === k ? "on" : ""}" data-act="onb-hero" data-v="${k}" aria-pressed="${o.hero === k}"><img src="${heroImg(k, "signature")}" alt="${n}"><b>${n}</b></button>`).join("")}</div>
+      <div class="hero-pick">${HEROES.map(([k, n]) => `<button class="hp ${o.hero === k ? "on" : ""}" data-act="onb-hero" data-v="${k}" aria-pressed="${o.hero === k}"><img class="${heroFit(k, "signature")}" src="${heroImg(k, "signature")}" alt="${n}"><b>${n}</b></button>`).join("")}</div>
       <div class="opt"><label class="opt-l" for="hn">Hunter name</label><input id="hn" class="input" maxlength="18" data-hn value="${esc(o.hunterName)}" placeholder="${esc(o.name || "Your hunter")}"></div></div>
       <button class="btn" data-act="onb-next">Start my journey</button>`;
   $("#app").innerHTML = `<div class="onb">${o.step ? `<div class="steps" aria-label="Step ${o.step} of ${N}">${Array.from({length:N}, (_, i) => `<i class="${o.step >= i + 1 ? "on" : ""}"></i>`).join("")}</div>` : ""}${body}</div>`;
@@ -522,7 +546,7 @@ function finish(){
   L.saved = true; save(); stopTimer();
   const C = compute(), x = C.days[t], wk = keyOf(mondayOf(todayD()));
   const items = [["Workout finished", XP.workout], [`Sets logged (${x.sets})`, Math.min(XP.setCap, x.sets * XP.set)]];
-  if (x.beats.length) items.push([`Beat last time (${x.beats.length})`, x.beats.length * XP.beat]);
+  if (x.beats.length) items.push([`New bests (${x.beats.length})`, x.beats.length * XP.beat]);
   const dc = dailyChallenges(C, t).filter(c => c.done).length - dailyChallenges(before, t).filter(c => c.done).length;
   if (dc > 0) items.push([`Daily challenges (${dc})`, dc * XP.daily]);
   const newSkills = queueCeremonies(before, C);
@@ -561,6 +585,9 @@ document.addEventListener("click", async e => {
     case "set-font": S.settings.font = v === "default" ? "" : v; save(); render(); toast("Font changed"); return;
     case "tab": if (UI.editKey) return toast("Save or discard your log edit first"); UI.tab = v; if (v === "train"){ UI.weekOff = 0; UI.sel = wd(todayD()); } render(); scrollTo(0, 0); return;
     case "train-tab": UI.trainTab = v; render(); return;
+    case "stab": UI.stab = v; render(); scrollTo(0, 0); return;
+    case "ex-open": UI.exOpen = UI.exOpen === b.dataset.m ? null : b.dataset.m; render(); return;
+    case "all-fonts": UI.allFonts = true; render(); return;
     case "htab": UI.tab = "hunter"; UI.htab = v; render(); return;
     case "open-badges": UI.tab = "hunter"; UI.htab = "badges"; render(); scrollTo(0, 0); return;
     case "set-hero": S.hero = v; save(); render(); return;
@@ -579,9 +606,12 @@ document.addEventListener("click", async e => {
     case "sel": if (UI.editKey) return toast("Save or discard your log edit first"); UI.sel = +v; render(); return;
     case "wk": if (UI.editKey) return toast("Save or discard your log edit first"); UI.weekOff = Math.min(0, UI.weekOff + +v); render(); return;
     case "edit-day": UI.editKey = b.dataset.k; UI.editBackup = JSON.stringify(S.logs[UI.editKey]); render(); return;
-    case "discard-edit": S.logs[UI.editKey] = JSON.parse(UI.editBackup); UI.editKey = null; UI.editBackup = null; save(); render(); toast("Changes discarded"); return;
-    case "save-edit": { const k = UI.editKey, L = S.logs[k]; L.entries.forEach(en => en.sets = en.sets.filter(s => +s.reps > 0)); L.entries = L.entries.filter(en => en.sets.length);
-      if (!L.entries.length) delete S.logs[k]; UI.editKey = null; UI.editBackup = null; save(); const before = compute(); render(); toast("Log updated"); checkLevelChange(before); guildPush(); return; }
+    case "late-log": { const k = b.dataset.k; if (!canLogLate(k)) return render(); UI.editKey = k; UI.editBackup = S.logs[k] ? JSON.stringify(S.logs[k]) : null;
+      S.logs[k] = {type:"workout", entries: exFor(musclesOn(k)).map(ex => ({ex, sets:[{}, {}, {}]}))}; render(); return; }
+    case "discard-edit": if (UI.editBackup) S.logs[UI.editKey] = JSON.parse(UI.editBackup); else delete S.logs[UI.editKey]; UI.editKey = null; UI.editBackup = null; save(); render(); toast("Changes discarded"); return;
+    case "save-edit": { const k = UI.editKey, L = S.logs[k]; if (UI.editBackup) S.logs[k] = JSON.parse(UI.editBackup); else delete S.logs[k];
+      const before = compute(); S.logs[k] = L; L.saved = true; L.entries.forEach(en => en.sets = en.sets.filter(s => +s.reps > 0)); L.entries = L.entries.filter(en => en.sets.length);
+      if (!L.entries.length) delete S.logs[k]; UI.editKey = null; UI.editBackup = null; save(); render(); toast("Log updated"); checkLevelChange(before); return; }
     case "addset": { const ent = curLog().entries[+b.dataset.e], last = ent.sets[ent.sets.length - 1] || {}; ent.sets.push({kg:last.kg}); save(); render(); return; }
     case "repeat": { const ent = curLog().entries[+b.dataset.e], last = lastSession(ent.ex, logKey()); if (last){ ent.sets = last.sets.map(s => ({kg:s.kg, reps:s.reps, km:s.km})); save(); render(); toast("Filled from last time. Change any set you beat."); } return; }
     case "delset": { const ent = curLog().entries[+b.dataset.e], si = +b.dataset.s, removed = ent.sets.splice(si, 1)[0]; save(); render();
@@ -676,8 +706,11 @@ document.addEventListener("click", async e => {
 });
 document.addEventListener("input", e => {
   const el = e.target;
-  if (el.dataset.in){ const s = curLog().entries[+el.dataset.e].sets[+el.dataset.s], val = el.value.replace(",", ".");
-    s[el.dataset.in] = val === "" ? undefined : +val; save(); return; }
+  if (el.dataset.in){ const L = curLog(), ent = L && L.entries && L.entries[+el.dataset.e], s = ent && ent.sets[+el.dataset.s], key = el.dataset.in; if (!s) return;
+    let val = el.value.replace(",", ".").replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1"); const max = maxFor(ent.ex, key);
+    if (+val > max){ val = String(max); toast(`${max} is the most you can enter here`); }
+    if (val !== el.value.replace(",", ".")) el.value = val;
+    s[key] = val === "" || isNaN(+val) ? undefined : +val; save(); return; }
   if (el.dataset.o && UI.onb) UI.onb[el.dataset.o] = el.value;
   if ("hn" in el.dataset){ if (UI.onb) UI.onb.hunterName = el.value; else { S.hunterName = el.value.trim() || S.profile.name; save(); } }
 });
@@ -705,3 +738,14 @@ $("#progress").addEventListener("change", e => { const f = e.target.files[0]; if
 $("#restore").addEventListener("change", e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => restoreFrom(String(r.result)); r.readAsText(f); e.target.value = ""; });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S && !UI.onb && !document.activeElement.matches("input,textarea,select")) render(); });
 
+/* Android's Back button (MainActivity.java asks here first). true = handled; false = leave the app. */
+window.ascBack = () => {
+  if ($("#layer").innerHTML){ closeModal(); return true; }
+  if ($("#cer").innerHTML){ FX.clear(); $("#cer").innerHTML = ""; render(); nextCeremony(); return true; }
+  if (UI.auth){ const s = UI.auth.step; if (!["signin", "role", "participant", "master"].includes(s)) return false;
+    UI.auth = {step: s === "participant" || s === "master" ? "role" : "welcome", f: UI.auth.f || {}}; renderAuth(); return true; }
+  if (UI.onb){ if (UI.onb.step > (CLOUD_ON ? 1 : 0)){ UI.onb.step--; renderOnboarding(); return true; } return false; }
+  if (UI.editKey){ toast("Save or discard your log edit first"); return true; }
+  if (UI.tab !== "home"){ UI.tab = "home"; render(); scrollTo(0, 0); return true; }
+  return false;
+};

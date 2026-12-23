@@ -83,7 +83,7 @@ function finishAuth(msg){
   if (S && !S.seen) initSeen();
   if (!S){ UI.onb = blankOnb(); UI.onb.name = Cloud.session.username; UI.onb.step = 1; render(); return; }
   UI.tab = "home"; render(); if (msg) toast(msg);
-  refreshAccount().then(() => render()).catch(() => {}); Sync.run();
+  refreshAccount().then(() => bgRender()).catch(() => {}); Sync.run();
 }
 function validNewAccount(){
   const u = authVal("username").toLowerCase(), p = (UI.auth.f || {}).password || "", p2 = (UI.auth.f || {}).password2 || "";
@@ -99,9 +99,9 @@ const CATS = [["overall", "Overall"], ["consistency", "Consistency"], ["strength
 const PERIODS = [["week", "Weekly"], ["month", "Monthly"], ["all", "All time"]];
 function scoreExplain(sc){
   const d = sc.detail;
-  return [["consistency", "Consistency", sc.consistency, `${d.done} of ${d.planned} planned days trained (up to 6 per week count)`],
-    ["strength", "Strength", sc.strength, d.lifts ? `Top ${d.lifts} lift${d.lifts > 1 ? "s" : ""}: estimated 1RM averages ${d.rel}× bodyweight (1.5× = 100), or skill-tree mastery if higher` : "Skill-tree mastery (no weighted lifts in this period)"],
-    ["progress", "Progress", sc.progress, `Average estimated-1RM gain ${d.gainPct}% vs your previous 4 weeks (capped), plus ${d.skillsIn} skill unlock${d.skillsIn === 1 ? "" : "s"}`],
+  return [["consistency", "Consistency", sc.consistency, `${d.done} of ${d.planned} training days done (your plan, at least 3 and at most 6 a week)`],
+    ["strength", "Strength", sc.strength, d.lifts ? `Your 3 strongest moves, gym or bodyweight, average ${d.rel}× your weight (1.5× = 100)${d.lifts < 3 ? `. You logged ${d.lifts}, log 3 for full credit` : ""}. Skill mastery counts instead if higher` : "Skill mastery (no strength moves in this period)"],
+    ["progress", "Progress", sc.progress, `Average gain ${d.gainPct}% in weight, reps, hold or distance vs your previous 4 weeks (capped), plus ${d.skillsIn} skill unlock${d.skillsIn === 1 ? "" : "s"}`],
     ["overall", "Overall", sc.overall, "40% consistency + 30% progress + 30% strength"]];
 }
 function localScores(C){
@@ -271,7 +271,7 @@ async function guildLoad(force){
     else if (owner && t === "admin"){
       const A = UI.g.admin = UI.g.admin || {}, at = UI.atab || "overview";
       if (at === "overview" && (!A.stats || force)){ A.stats = await Cloud.rpc("owner_stats"); A.log = await Cloud.rpc("owner_log_recent"); changed = true;
-        if (A.downloads === undefined) apkDownloads().then(n => { A.downloads = n; if (UI.tab === "guild") render(); }); }
+        if (A.downloads === undefined) apkDownloads().then(n => { A.downloads = n; if (UI.tab === "guild") bgRender(); }); }
       if (at === "guilds" && (!A.guilds || force)){ A.guilds = await Cloud.rpc("owner_guilds"); changed = true; }
       if (at === "codes" && (!A.codes || force)){ A.codes = await Cloud.rpc("owner_codes"); changed = true; }
       if (at === "users" && (!A.users || force)){ A.users = await Cloud.rpc("owner_users", {p_search: A.q || ""}); changed = true; }
@@ -303,7 +303,7 @@ async function guildLoad(force){
     }
   } catch(e){ Sync.lastError = e.message; changed = true; if (!acct()) toast(e.message); }
   finally { guildLoading = false; }
-  if (changed && UI.tab === "guild" && !UI.auth) render();
+  if (changed && UI.tab === "guild" && !UI.auth) bgRender();
 }
 /* APK downloads, all releases (GitHub's public count). Shown to the owner only. */
 async function apkDownloads(){
